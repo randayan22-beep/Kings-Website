@@ -16,7 +16,8 @@ async function sharePage(ctx, id, url) {
   const title = en && p.site?.title_en ? p.site.title_en : p.title;
   const facts = [p.hood, p.rooms && (en ? p.rooms + ' rooms' : p.rooms + ' חדרים'), p.sqm && (en ? p.sqm + ' sqm' : p.sqm + ' מ״ר'), p.price && '₪' + Number(p.price).toLocaleString('en-US')].filter(Boolean).join(' · ');
   const ph = (p.photos || [])[0] || '';
-  const img = ph.startsWith('sb:') ? `${SB}/storage/v1/object/public/property-photos/${ph.slice(3)}` : ph.startsWith('w/') ? `${url.origin}/img/${ph}` : `${url.origin}/img/brand/kings-lockup.svg`;
+  // WhatsApp only shows previews for small images, so the photo is resized to 1200×630 JPEG
+  const img = ph.startsWith('sb:') ? `https://wsrv.nl/?url=${encodeURIComponent(`${SB.slice(8)}/storage/v1/object/public/property-photos/${ph.slice(3)}`)}&w=1200&h=630&fit=cover&output=jpg&q=80` : ph.startsWith('w/') ? `${url.origin}/img/${ph}` : `${url.origin}/img/brand/kings-lockup.svg`;
   const html = `<!DOCTYPE html><html lang="${en ? 'en' : 'he'}" dir="${en ? 'ltr' : 'rtl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} | KINGS Jerusalem</title>
 <meta name="description" content="${esc(facts)}">

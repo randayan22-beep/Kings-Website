@@ -15,7 +15,8 @@ const COLORS = ['#0a1c33','#7a5d17','#14532d','#6b2737','#1e3a8a','#5b3a8a','#0f
 let A = [], props = {}, clients = {}, SIGN = [], MKT = [], INBOX = [], me = '', meRow = null, tab = 'props', loadedAt = 0;
 const sel = new Set(), msel = new Set();
 const F = { q: '', view: 'all', hood: '', sort: 'new' };
-const MF = { q: '', hood: '', rooms: '', max: '', src: '', fresh: false, shown: 60 };
+const MF = { q: '', hood: '', rooms: '', max: '', src: '', fresh: false, shown: 60, sort: 'new' };
+const CF = { q: '' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,6 +34,10 @@ const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('
 const all = () => Object.values(props);
 const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '';
 const purl = s => !s ? '' : s.startsWith('sb:') ? `${SB}/storage/v1/object/public/property-photos/${s.slice(3)}` : s.startsWith('w/') ? 'https://www.kings-jerusalem.com/img/' + s : /^(m:|p:)/.test(s) ? B44 + (s.startsWith('m:') ? 'mp/public/' : 'public/') + '695ef89753c5a9fa95b0602f/' + s.slice(2) : s;
+const thumb = (s, w) => { const u = purl(s); return /^https:\/\/fqnvnaprmoujmxlizhva/.test(u) ? 'https://wsrv.nl/?url=' + encodeURIComponent(u.slice(8)) + '&w=' + w + '&fit=inside&we&output=webp&q=78' : u; };
+const ppm = (price, sqm) => price && sqm ? '₪' + Math.round(price / sqm).toLocaleString('he-IL') + ' למ״ר' : '';
+const MKT_START = '2026-11-29'; /* first crawl: everything was "first seen" that day, so it isn't new */
+const isNew = (d, days = 3) => d && String(d) > MKT_START && (Date.now() - new Date(d).getTime()) < days * 864e5;
 const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.message ? ': ' + e.message : '')); };
 
 /* ---------- data ---------- */
@@ -91,7 +96,7 @@ function filtered() {
 function card(p) {
   const o = ag(p.owner), picked = sel.has(p.id);
   return `<article class="card ${picked ? 'picked' : ''}" data-open="${esc(p.id)}">
-  <div class="ph">${p.photos?.[0] ? `<img src="${esc(purl(p.photos[0]))}" alt="" loading="lazy">` : 'אין תמונה'}
+  <div class="ph">${p.photos?.[0] ? `<img src="${esc(thumb(p.photos[0], 600))}" onerror="this.onerror=null;this.src='${esc(purl(p.photos[0]))}'" alt="" loading="lazy">` : 'אין תמונה'}
    <button class="pick" data-pick="${esc(p.id)}" aria-label="בחירה" aria-pressed="${picked}">${picked ? ic('check') : ''}</button>
    <div class="badges">${p.exclusive ? '<span class="b b-ex">בלעדיות</span>' : ''}${p.onSite ? '<span class="b b-site">באתר</span>' : ''}${p.status && p.status !== 'פעיל' ? `<span class="b b-st">${esc(p.status)}</span>` : ''}</div></div>
   <div class="cb"><div class="price">${money(p.price)}</div><div class="ttl">${esc(p.title)}</div>
@@ -112,7 +117,7 @@ function viewProps() {
 function detail(id) {
   const p = props[id]; if (!p) return; const o = ag(p.owner); const mine = p.owner === me; const ed = canEdit(p);
   sheet(`<div class="sh"><h2>${esc(p.title)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-  ${p.photos?.length ? `<div class="gal">${p.photos.map(s => `<img src="${esc(purl(s))}" alt="" loading="lazy">`).join('')}</div>` : ''}
+  ${p.photos?.length ? `<div class="gal">${p.photos.map(s => `<a href="${esc(purl(s))}" target="_blank" rel="noopener"><img src="${esc(thumb(s, 1000))}" onerror="this.onerror=null;this.src='${esc(purl(s))}'" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
   <div class="facts"><div><b>${money(p.price)}</b><span>${esc(p.deal || 'מכירה')}</span></div>${p.rooms ? `<div><b>${esc(p.rooms)}</b><span>חדרים</span></div>` : ''}${p.sqm ? `<div><b>${esc(p.sqm)}</b><span>מ״ר</span></div>` : ''}${p.floor != null && p.floor !== '' ? `<div><b>${esc(p.floor)}</b><span>קומה</span></div>` : ''}<div><b>${esc(p.hood || '—')}</b><span>${esc(p.type || '')}</span></div></div>
   <div class="box"><h3>מי מחזיק בנכס</h3>
    <div class="row">${av(p.owner)}<div class="grow"><b>${esc(o ? o.name : 'לא משויך')}</b>${p.exclusive ? ` · <span class="b b-ex">בלעדיות${p.exclUntil ? ' עד ' + esc(dmy(p.exclUntil)) : ''}</span>` : ' · ללא בלעדיות'}</div>
@@ -125,7 +130,7 @@ function detail(id) {
    <div class="form"><label>שם בעל הנכס<input data-priv="ownerName" value="${esc(p.priv?.ownerName || '')}"></label><label>טלפון בעל הנכס<input data-priv="ownerPhone" type="tel" dir="ltr" value="${esc(p.priv?.ownerPhone || '')}"></label>
    <label class="full">הערות (מחיר גמיש, עמלה, זמינות לביקור…)<textarea data-priv="notes">${esc(p.priv?.notes || '')}</textarea></label></div></div>` : `<div class="box private"><h3>פרטי בעל הנכס</h3><p class="note" style="margin:0">גלויים רק ל${esc(o?.name || 'סוכן האחראי')} ולהנהלה. לתיאום ביקור – פנו ל${esc(o?.name || 'סוכן')}.</p></div>`}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn wa" data-a="sendOne" data-id="${esc(p.id)}">${ic('wa')}שליחה ללקוח</button>
-   ${p.onSite ? `<a class="btn" href="${SITE + encodeURIComponent(p.id)}" target="_blank" rel="noopener">${ic('globe')}בדף באתר</a>` : ''}
+   ${p.onSite ? `<a class="btn" href="${SITE + encodeURIComponent(p.id)}" target="_blank" rel="noopener">${ic('globe')}בדף באתר</a><button class="btn" data-copylink="${esc(SITE + encodeURIComponent(p.id))}">${ic('copy')}קישור לנכס</button>` : ''}
    ${ed ? `<button class="btn" data-a="edit" data-id="${esc(p.id)}">${ic('edit')}עריכה</button>` : ''}</div>
   ${!mine && p.owner ? `<p class="note">הנכס של ${esc(o?.name || '')}. כל סוכן יכול לשלוח אותו ללקוח – כדאי לתאם איתו לפני ביקור.</p>` : ''}</div>`);
   $('#sheet').dataset.pid = id;
@@ -213,10 +218,10 @@ const ranked = (c, list) => list.map(p => [score(c, p), p]).filter(x => x[0] >= 
 const officeOpen = () => all().filter(p => p.status !== 'נמכר' && p.status !== 'מוקפא');
 const matches = c => ranked(c, officeOpen()).map(x => x[1]);
 function mini(p, s, own) {
-  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b> <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר', own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
+  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b>${!own && isNew(p.first, 7) ? ' <span class="b b-new">חדש</span>' : ''} <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר', own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
 }
 function clientDetail(id) {
-  const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT);
+  const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1].first, 7) ? 1 : 0) - (isNew(a[1].first, 7) ? 1 : 0) || b[0] - a[0]);
   sheet(`<div class="sh"><h2>${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', c.type, (c.hoods || []).join(', '), 'סוכן: ' + (ag(c.agent)?.name || '')].filter(Boolean).map(esc).join(' · ')}</div>
   ${c.notes ? `<p class="desc" style="margin-top:8px">${esc(c.notes)}</p>` : ''}
@@ -229,15 +234,17 @@ function clientDetail(id) {
   $('#sheet').dataset.cli = id;
 }
 function viewClients() {
-  const cs = Object.values(clients).filter(c => c.agent === me || isAdmin()).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
-  const phones = new Set(cs.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
+  const mine = Object.values(clients).filter(c => c.agent === me || isAdmin());
+  const cs = mine.filter(c => !CF.q || [c.name, c.phone, c.notes, (c.hoods || []).join(' ')].join(' ').includes(CF.q)).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+  const phones = new Set(mine.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
+  const fresh = MKT.filter(m => isNew(m.first, 7));
   const sign = SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)));
-  return `<div class="tools"><button class="btn pri" data-a="addClient">${ic('plus')}לקוח חדש</button>${isAdmin() ? '<span class="note">כמנהל/ת את/ה רואה את הלקוחות של כל הסוכנים.</span>' : ''}</div>
+  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn pri" data-a="addClient">${ic('plus')}לקוח חדש</button></div>${isAdmin() ? '<p class="count">כמנהל/ת את/ה רואה את הלקוחות של כל הסוכנים.</p>' : ''}
   ${cs.length ? `<div class="list">${cs.map(c => { const m = matches(c); return `<div class="lc" data-cli="${esc(c.id)}"><span class="av" style="background:${avColor(c.id)};width:42px;height:42px">${esc(initials(c.name))}</span><div class="grow">
    <b>${esc(c.name)}</b> <span class="meta">· ${esc(ag(c.agent)?.name || '')}</span>
    <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', (c.hoods || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
    ${c.notes ? `<div class="txt">${esc(c.notes)}</div>` : ''}
-   <div class="acts"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק</span>${m.length ? `<button class="btn sm wa" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ההתאמות</button>` : ''}<button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button></div></div></div>`; }).join('')}</div>`
+   <div class="acts"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק${(() => { const n = ranked(c, fresh).length; return n ? ` · <b class="b b-new">${n} חדשים השבוע</b>` : ''; })()}</span>${m.length ? `<button class="btn sm wa" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ההתאמות</button>` : ''}<button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button></div></div></div>`; }).join('')}</div>`
     : '<div class="empty">עוד אין לקוחות. הוסיפו לקוח עם תקציב, שכונות וחדרים, והמערכת תציג נכסים מתאימים מהמשרד ומהשוק.</div>'}
   ${sign.length ? `<div class="box" style="margin-top:18px"><h3>✍️ מתעניינים מאפליקציית ההחתמות · ${sign.length}</h3><p class="note" style="margin-top:0">לקוחות שחתמו אצלך על הזמנת שירותי תיווך ועוד לא נמצאים ברשימה. לחיצה מוסיפה אותם כלקוח.</p>
    ${sign.slice(0, 60).map((s, i) => `<div class="mrow"><div class="grow"><b>${esc(s.client_name)}</b> <span class="meta">${esc(dmy(s.created_at))}${isAdmin() ? ' · ' + esc(s.agent) : ''}</span><div class="meta">${[s.addr, s.prop_price && money(s.prop_price)].filter(Boolean).map(esc).join(' · ')}</div></div><button class="btn sm" data-signadd="${i}">${ic('plus')}הוספה</button></div>`).join('')}</div>` : ''}`;
@@ -260,7 +267,8 @@ function clientSheet(id, pre) {
 const DAY = 864e5;
 function mFiltered() {
   return MKT.filter(m => (!MF.hood || m.hood === MF.hood) && (!MF.src || m.src === MF.src) && (!MF.rooms || (m.rooms && +m.rooms >= +MF.rooms)) && (!MF.max || (m.price && m.price <= +MF.max))
-    && (!MF.fresh || (Date.now() - new Date(m.first).getTime()) < 7 * DAY) && (!MF.q || [m.title, m.hood, m.addr, m.src].join(' ').includes(MF.q)));
+    && (!MF.fresh || (Date.now() - new Date(m.first).getTime()) < 7 * DAY) && (!MF.q || [m.title, m.hood, m.addr, m.src].join(' ').includes(MF.q)))
+    .sort({ new: (a, b) => String(b.first).localeCompare(String(a.first)), low: (a, b) => (a.price || 9e12) - (b.price || 9e12), high: (a, b) => (b.price || 0) - (a.price || 0), ppm: (a, b) => (a.price && a.sqm ? a.price / a.sqm : 9e12) - (b.price && b.sqm ? b.price / b.sqm : 9e12) }[MF.sort]);
 }
 function viewMarket() {
   const hs = [...new Set(MKT.map(m => m.hood).filter(Boolean))].sort(); const srcs = [...new Set(MKT.map(m => m.src))].sort();
@@ -271,8 +279,9 @@ function viewMarket() {
    <select class="sel" id="ms" aria-label="משרד"><option value="">כל המשרדים</option>${srcs.map(h => `<option ${MF.src === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
    <select class="sel" id="mr" aria-label="חדרים"><option value="">חדרים</option>${[2, 3, 4, 5, 6].map(n => `<option value="${n}" ${MF.rooms == n ? 'selected' : ''}>${n}+</option>`).join('')}</select>
    <input class="sel" id="mx" inputmode="numeric" placeholder="מחיר עד ₪" value="${esc(MF.max)}" style="width:130px">
+   <select class="sel" id="msort" aria-label="מיון"><option value="new">חדשים קודם</option><option value="low" ${MF.sort === 'low' ? 'selected' : ''}>מחיר ↑</option><option value="high" ${MF.sort === 'high' ? 'selected' : ''}>מחיר ↓</option><option value="ppm" ${MF.sort === 'ppm' ? 'selected' : ''}>₪ למ״ר ↑</option></select>
    <button class="chip ${MF.fresh ? 'on' : ''}" data-mfresh="1">חדש השבוע</button></div>
-  <p class="count">${r.length} מודעות${msel.size ? ` · ${msel.size} מסומנות` : ''}</p><div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : 'אין תמונה'}</div><div class="grow"><b>${money(m.price)}</b><div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.type, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · נראה לראשונה ${esc(dmy(m.first))}</div></div><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
+  <p class="count">${r.length} מודעות${msel.size ? ` · ${msel.size} מסומנות` : ''}</p><div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : 'אין תמונה'}</div><div class="grow"><b>${money(m.price)}</b>${isNew(m.first) ? ' <span class="b b-new">חדש</span>' : ''} <span class="meta">${esc(ppm(m.price, m.sqm))}</span><div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.type, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · נראה לראשונה ${esc(dmy(m.first))}</div></div><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
   ${r.length > MF.shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-a="more">הצגת עוד ${Math.min(60, r.length - MF.shown)}</button></div>` : ''}`;
 }
 function marketMsg(ms, c) {
@@ -448,6 +457,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
     if ((t = q('[data-tab]'))) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-copylink]'))) { navigator.clipboard?.writeText(t.dataset.copylink).then(() => toast('הקישור הועתק – בוואטסאפ יופיע עם תמונה')).catch(() => toast(t.dataset.copylink)); return; }
     if ((t = q('[data-cover]'))) { draft.unshift(draft.splice(+t.dataset.cover, 1)[0]); renderThumbs(); return; }
     if ((t = q('[data-rmph]'))) { draft.splice(+t.dataset.rmph, 1); renderThumbs(); return; }
     if ((t = q('[data-import]'))) { const x = INBOX.find(i => i.id === t.dataset.import); const pre = { ...parseListing(x.body || ''), desc: x.body, _inbox: x.id, price: x.price || undefined, sqm: x.sqm || undefined, rooms: x.rooms || undefined, hood: x.hood || undefined, address: x.address || undefined, exclusive: !!x.exclusive, source: 'וואטסאפ' }; editSheet(null, pre); return; }
@@ -484,7 +494,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
-    if (t.id === 'mh') { MF.hood = t.value; MF.shown = 60; render(); } if (t.id === 'mr') { MF.rooms = t.value; render(); } if (t.id === 'ms') { MF.src = t.value; MF.shown = 60; render(); }
+    if (t.id === 'mh') { MF.hood = t.value; MF.shown = 60; render(); } if (t.id === 'msort') { MF.sort = t.value; MF.shown = 60; render(); } if (t.id === 'mr') { MF.rooms = t.value; render(); } if (t.id === 'ms') { MF.src = t.value; MF.shown = 60; render(); }
     if (t.id === 'hoodSel') { F.hood = t.value; render(); } if (t.id === 'sortSel') { F.sort = t.value; render(); }
     if (t.id === 'cliSel') { const c = clients[t.value]; $('#cliPhone').value = c?.phone || ''; const ids = s.dataset.ids.split(','); $('#msg').value = s.dataset.kind === 'market' ? marketMsg(ids.map(id => MKT.find(x => x.id === id)).filter(Boolean), c) : msgFor(ids, c); }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
@@ -497,8 +507,8 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.id === 'mq' || el.id === 'mx' || el.id === 'q') {
-    clearTimeout(el._t); el._t = setTimeout(() => { if (el.id === 'mq') MF.q = el.value; else if (el.id === 'mx') MF.max = el.value.replace(/\D/g, ''); else F.q = el.value; MF.shown = 60; const id = el.id, pos = el.selectionStart; render(); const n = $('#' + id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } }, 300);
+  if (el.id === 'mq' || el.id === 'mx' || el.id === 'q' || el.id === 'cq') {
+    clearTimeout(el._t); el._t = setTimeout(() => { if (el.id === 'mq') MF.q = el.value; else if (el.id === 'mx') MF.max = el.value.replace(/\D/g, ''); else if (el.id === 'cq') CF.q = el.value; else F.q = el.value; MF.shown = 60; const id = el.id, pos = el.selectionStart; render(); const n = $('#' + id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } }, 300);
   }
 });
 document.addEventListener('submit', async e => {
