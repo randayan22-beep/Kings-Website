@@ -6,6 +6,11 @@
 <title>KINGS – נדל״ן יוקרה בירושלים</title>
 <link rel="icon" href="img/brand/kings-icon.svg" type="image/svg+xml">
 <meta name="description" content="KINGS Jerusalem Luxury Real Estate – נכסי יוקרה למכירה בשכונות המבוקשות של ירושלים">
+<meta property="og:type" content="website"><meta property="og:site_name" content="KINGS Jerusalem Luxury Real Estate">
+<meta property="og:title" content="KINGS – נדל״ן יוקרה בירושלים"><meta property="og:description" content="נכסי יוקרה נבחרים ברחביה, טלביה, המושבה הגרמנית וקטמון – בליווי אישי מהחיפוש ועד המפתח.">
+<meta property="og:image" content="https://fqnvnaprmoujmxlizhva.supabase.co/storage/v1/object/public/property-photos/props/6978a1838516b2dc7af9610e/00.jpg">
+<meta property="og:url" content="https://www.kings-jerusalem.com/"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a1c33">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400;500;700&family=Frank+Ruhl+Libre:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -348,7 +353,7 @@ const PRICES=[3000000,5000000,7000000,10000000,15000000];
 let lang='he',P=[],A=[],favs=[],heroTimer=0,lbImgs=[],lbCover='';
 let sellIntent=false;document.addEventListener('click',e=>{if(e.target.closest('a[href^="#"]'))sellIntent=!!e.target.closest('[data-sell]')},true);
 const F={hood:'',type:'',max:'',beds:'',excl:false,fav:false,sort:'rec'};
-try{lang=localStorage.getItem('kings-lang')||'he';favs=JSON.parse(localStorage.getItem('kings-favs')||'[]')}catch(e){}
+try{lang=new URLSearchParams(location.search).get('lang')||localStorage.getItem('kings-lang')||'he';if(!T[lang])lang='he';favs=JSON.parse(localStorage.getItem('kings-favs')||'[]')}catch(e){}
 const $=s=>document.querySelector(s);
 const t=k=>T[lang][k];
 const L=pair=>pair?pair[lang==='he'?0:1]:'';
@@ -458,7 +463,7 @@ function viewProperty(id){
   const hood=L(HOODS[p.neighborhood]),title=f(p,'title');
   const agents=[p.agent_id,...(p.co_agent_ids||[])].filter((v,i,a)=>v&&a.indexOf(v)===i).map(agentBy).filter(Boolean);
   if(!agents.length)agents.push(A[0]);
-  const url=location.href.split('#')[0]+'#p-'+p.id,msg=t('waMsg')+title+' – '+url;
+  const url=location.origin+'/p/'+encodeURIComponent(p.id)+(lang==='en'?'?lang=en':''),msg=t('waMsg')+title+' – '+url;
   lbImgs=p.images;lbCover=cover(p);
   const facts=[lang==='he'&&roomsOf(p)&&['bed',roomsOf(p),t('roomsS')],['area',p.sqm,t('sqm')],p.bedrooms&&['bed',p.bedrooms,t('beds')],p.bathrooms&&['bath',p.bathrooms,t('baths')],p.floor!=null&&['floor',p.floor===0?t('ground'):p.floor+(p.total_floors?' '+t('of')+' '+p.total_floors:''),t('floor')],p.year_built&&['cal',p.year_built,t('year')]].filter(Boolean);
   const sim=P.filter(x=>x.neighborhood===p.neighborhood&&x.id!==p.id).concat(P.filter(x=>x.neighborhood!==p.neighborhood&&x.property_type===p.property_type)).filter(x=>x.id!==p.id).slice(0,3);

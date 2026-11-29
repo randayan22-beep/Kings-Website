@@ -5,7 +5,7 @@ const KEY = 'sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const sb = createClient(SB, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'kings-crm-auth' } });
 const emailOf = k => `${k}@agents.kings-jerusalem.com`;
 
-const SITE = 'https://www.kings-jerusalem.com/#p-';
+const SITE = 'https://www.kings-jerusalem.com/p/'; /* share link with photo preview in WhatsApp */
 const B44 = 'https://base44.app/api/apps/695ef89753c5a9fa95b0602f/files/';
 const HOODS = ['רחביה','טלביה','המושבה הגרמנית','המושבה היוונית','קטמון הישנה','בקעה','ארנונה','אבו תור','מרכז העיר','נחלאות','מוסררה','בית הכרם','ממילא','ימין משה','הרובע היהודי','קרית שמואל','רסקו','שערי חסד','גבעת שאול','הר נוף','רמות','תלפיות','קרית יובל','בית וגן','הגבעה הצרפתית','ארמון הנציב','עין כרם'];
 const TYPES = ['דירה','פנטהאוז','דופלקס','דירת גן','בית פרטי','פרויקט חדש'];
