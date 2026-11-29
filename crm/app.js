@@ -36,8 +36,8 @@ const purl = s => !s ? '' : s.startsWith('sb:') ? `${SB}/storage/v1/object/publi
 const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.message ? ': ' + e.message : '')); };
 
 /* ---------- data ---------- */
-const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source });
-const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM' });
+const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false });
+const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false } });
 const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at });
 
 async function loadAll() {
@@ -173,14 +173,15 @@ function editSheet(id, prefill) {
    <label>בלעדיות עד<input name="exclUntil" type="date" value="${esc(p.exclUntil || '')}"></label>
    <label class="chk"><input type="checkbox" name="exclusive" ${p.exclusive ? 'checked' : ''}>הנכס בבלעדיות של המשרד</label>
    <label class="chk"><input type="checkbox" name="onSite" ${p.onSite ? 'checked' : ''}>להציג באתר</label>
+   <label class="chk full"><input type="checkbox" name="home" ${p.home !== false ? 'checked' : ''}>גם בעמוד הבית של האתר (רק כשהתמונה הראשונה יפה ואיכותית)</label>
    <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">סוכנים שותפים (יכולים לערוך)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${A.filter(a => a.id !== p.owner).map(a => `<label class="chip ${p.co?.includes(a.id) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="co" value="${a.id}" ${p.co?.includes(a.id) ? 'checked' : ''} hidden>${esc(a.name)}</label>`).join('')}</div></fieldset>
    <label class="full">תיאור<textarea name="desc">${esc(p.desc || '')}</textarea></label>
-   <div class="full"><div class="thumbs" id="thumbs"></div><label class="btn" style="margin-top:8px;width:fit-content">${ic('cam')}הוספת תמונות<input type="file" id="photoIn" accept="image/*" multiple hidden></label><p class="note">התמונות מוקטנות אוטומטית ונשמרות באחסון של המשרד.</p></div>
+   <div class="full"><div class="thumbs" id="thumbs"></div><label class="btn" style="margin-top:8px;width:fit-content">${ic('cam')}הוספת תמונות<input type="file" id="photoIn" accept="image/*" multiple hidden></label><p class="note">התמונה הראשונה היא תמונת השער באתר. לחיצה על ★ הופכת תמונה לתמונת השער. התמונות מוקטנות אוטומטית ונשמרות באחסון של המשרד.</p></div>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">${id ? 'שמירה' : 'הוספת הנכס'}</button><button class="btn" type="button" data-a="close">ביטול</button></div>
   </form></div>`);
   const s = $('#sheet'); s.dataset.eid = id || ''; s.dataset.inbox = prefill?._inbox || ''; renderThumbs();
 }
-function renderThumbs() { const t = $('#thumbs'); if (t) t.innerHTML = draft.map((d, i) => `<div><img src="${esc(d.blobUrl || purl(d.s))}" alt=""><button type="button" data-rmph="${i}" aria-label="הסרה">×</button></div>`).join(''); }
+function renderThumbs() { const t = $('#thumbs'); if (t) t.innerHTML = draft.map((d, i) => `<div><img src="${esc(d.blobUrl || purl(d.s))}" alt=""><button type="button" data-rmph="${i}" aria-label="הסרה">×</button>${i ? `<button type="button" data-cover="${i}" aria-label="תמונת שער" title="לתמונת שער" style="inset-inline-end:auto;inset-inline-start:2px">★</button>` : '<span style="position:absolute;bottom:2px;inset-inline-start:2px;background:#b8933a;color:#fff;font-size:10px;padding:0 5px;border-radius:6px">שער</span>'}</div>`).join(''); }
 function shrink(file, max = 1400, q = .72) {
   return new Promise(res => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', q); URL.revokeObjectURL(u); }; im.onerror = () => res(null); im.src = u; });
 }
@@ -447,6 +448,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
     if ((t = q('[data-tab]'))) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-cover]'))) { draft.unshift(draft.splice(+t.dataset.cover, 1)[0]); renderThumbs(); return; }
     if ((t = q('[data-rmph]'))) { draft.splice(+t.dataset.rmph, 1); renderThumbs(); return; }
     if ((t = q('[data-import]'))) { const x = INBOX.find(i => i.id === t.dataset.import); const pre = { ...parseListing(x.body || ''), desc: x.body, _inbox: x.id, price: x.price || undefined, sqm: x.sqm || undefined, rooms: x.rooms || undefined, hood: x.hood || undefined, address: x.address || undefined, exclusive: !!x.exclusive, source: 'וואטסאפ' }; editSheet(null, pre); return; }
     if ((t = q('[data-ignore]'))) { await decideInbox(t.dataset.ignore, 'ignored'); render(); toast('הוסר מהרשימה'); return; }
@@ -531,7 +533,7 @@ document.addEventListener('submit', async e => {
         const { error } = await sb.storage.from('property-photos').upload(path, x.blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw error; photos.push('sb:' + path);
       }
-      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, desc: d.desc, photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
+      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
       await saveProp(p);
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
       closeSheet(); tab = 'props'; F.view = 'all'; render(); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
