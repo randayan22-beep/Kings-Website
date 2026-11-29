@@ -45,7 +45,7 @@ header{position:fixed;top:0;inset-inline:0;z-index:40;transition:background .3s,
 header.clear{background:transparent;box-shadow:none;color:#fff}
 .hdr{display:flex;align-items:center;gap:28px;height:78px}
 .logo{display:flex;align-items:center;gap:12px;text-decoration:none}
-.logo img{height:46px;width:auto;display:block}.logo .lk-l{display:none}header.clear .logo .lk-d{display:none}header.clear .logo .lk-l{display:block}
+.logo img{height:50px;width:auto;display:block}.logo .lk-l{display:none}header.clear .logo .lk-d{display:none}header.clear .logo .lk-l{display:block}
 .flogo img{width:190px;height:auto;display:block;margin-bottom:18px}
 .logo b{font-family:"Frank Ruhl Libre",serif;font-weight:500;font-size:25px;letter-spacing:.18em;line-height:1;display:block}
 .logo small{display:block;font-size:11px;letter-spacing:.08em;opacity:.75;margin-top:4px}
@@ -63,7 +63,9 @@ nav a.on::after,nav a:hover::after{transform:scaleX(1)}
 [dir=ltr] .hero .scene{transform:scaleX(-1)}
 .slides img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.6s ease,transform 8s ease;transform:scale(1.06)}
 .slides img.on{opacity:1;transform:scale(1)}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,#0000 30%,#0000 45%,#000a 100%)}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0007 0%,#0000 26%,#0000 40%,#000b 100%),linear-gradient(to left,#0a1c33cc 0%,#0a1c3366 38%,#0000 62%)}
+[dir=ltr] .hero::after{background:linear-gradient(180deg,#0007 0%,#0000 26%,#0000 40%,#000b 100%),linear-gradient(to right,#0a1c33cc 0%,#0a1c3366 38%,#0000 62%)}
+.hero h1,.hero p{text-shadow:0 2px 18px #0008}
 .hero .wrap{position:relative;z-index:2;width:100%;padding-bottom:clamp(36px,6vw,72px)}
 .hero h1{font-size:clamp(38px,6vw,78px);font-weight:200;max-width:15ch}
 .hero h1 b{font-weight:500;color:var(--gold2)}
@@ -73,7 +75,7 @@ nav a.on::after,nav a:hover::after{transform:scaleX(1)}
 .search label span{display:block;font-size:12.5px;color:#7a818b;letter-spacing:.02em}
 .search select{width:100%;border:0;background:transparent;min-height:30px;font-size:16px;padding:0;cursor:pointer;color:#151a21}
 .search .btn{border:0;min-height:auto;padding:0 34px}
-.hero-dots{position:absolute;z-index:3;bottom:28px;inset-inline-end:max(4vw,18px);display:flex;gap:8px}
+.hero-dots{position:absolute;z-index:3;bottom:28px;inset-inline-end:calc(max(4vw,18px) + 84px);display:flex;gap:8px}
 .hero-dots button{width:28px;height:2px;border:0;padding:0;background:#fff6;cursor:pointer}
 .hero-dots button.on{background:#fff}
 .hero-cap{position:absolute;z-index:3;top:110px;inset-inline-end:max(4vw,18px);font-size:13px;text-decoration:none;color:#fff;opacity:.85;border-bottom:1px solid #fff8;padding-bottom:2px}
@@ -225,8 +227,8 @@ form.lead-f input:focus,form.lead-f textarea:focus{outline:0;border-color:var(--
 .cinfo b{display:block;font-weight:500}
 .ltr{direction:ltr;unicode-bidi:isolate}
 /* side tabs + mobile bar */
-.tabs{position:fixed;z-index:35;top:50%;inset-inline-end:0;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px}
-.tabs a{width:52px;height:52px;display:grid;place-items:center;background:var(--gold);color:#fff;text-decoration:none}
+.tabs{position:fixed;z-index:35;bottom:22px;inset-inline-end:22px;display:flex}
+.tabs a{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:#fff;text-decoration:none;box-shadow:0 8px 24px #0004}.tabs .ico{width:26px;height:26px}
 .tabs a.w{background:#1fa855}
 .tabs a:hover{background:var(--navy)}
 .mbar{display:none}
@@ -296,7 +298,7 @@ stActive:'נכסים בשיווק',stExcl:'בבלעדיות',stHoods:'שכונו
 featured:'נכסים נבחרים',featuredP:'מבחר מהנכסים שהמשרד מחזיק בבלעדיות.',all:'לכל הנכסים',view:'לצפייה בנכס',
 latest:'נכסים אחרונים',latestP:'הנכסים שעלו לאחרונה לאתר.',
 projH:'פרויקטים חדשים',projP:'פרויקטי בוטיק בבנייה, במיקומים הנדירים של העיר.',projBtn:'לפרטי הפרויקט',
-hoodsH:'השכונות שלנו',hoodsP:'הכירו את השכונות שבהן אנחנו פועלים, ואת הנכסים שזמינים בהן עכשיו.',props:'נכסים',prop1:'נכס',
+hoodsH:'השכונות שלנו',explore:'לנכסים בשכונה ←',hoodsP:'הכירו את השכונות שבהן אנחנו פועלים, ואת הנכסים שזמינים בהן עכשיו.',props:'נכסים',prop1:'נכס',
 teamH:'הצוות שלנו',teamP:'סוכנים שמכירים את ירושלים מבפנים, ומדברים עברית ואנגלית.',meet:'לכל הצוות',
 ctaH:'לא בטוחים איזו שכונה מתאימה לכם?',ctaP:'ספרו לנו מה אתם מחפשים, ונחזור אליכם עם נכסים שמתאימים בדיוק.',
 results:'נכסים',none:'לא נמצאו נכסים התואמים לחיפוש.',reset:'ניקוי',excl:'בלעדיות',newp:'פרויקט חדש',onlyFav:'מועדפים',sort:'מיון',
@@ -317,7 +319,7 @@ stActive:'Properties for sale',stExcl:'Exclusive',stHoods:'Neighborhoods',stValu
 featured:'Featured properties',featuredP:'A selection of properties held exclusively by our office.',all:'All properties',view:'View property',
 latest:'Latest listings',latestP:'The most recently added properties.',
 projH:'New projects',projP:'Boutique developments under construction, in the city\'s rarest locations.',projBtn:'Project details',
-hoodsH:'Our neighborhoods',hoodsP:'Get to know the neighborhoods we work in, and the homes available there now.',props:'properties',prop1:'property',
+hoodsH:'Our neighborhoods',explore:'View homes →',hoodsP:'Get to know the neighborhoods we work in, and the homes available there now.',props:'properties',prop1:'property',
 teamH:'Our team',teamP:'Agents who know Jerusalem from the inside, in English and Hebrew.',meet:'Meet the team',
 ctaH:'Not sure which neighborhood is right for you?',ctaP:'Tell us what you are looking for and we will come back with homes that fit.',
 results:'properties',none:'No properties match your search.',reset:'Clear',excl:'Exclusive',newp:'New project',onlyFav:'Favorites',sort:'Sort',
@@ -397,26 +399,25 @@ function viewHome(){
   const ex=P.filter(p=>p.exclusive&&p.property_type!=='new_project');
   const latest=P.filter(p=>!p.exclusive&&p.property_type!=='new_project').slice(0,6);
   const projects=P.filter(p=>p.property_type==='new_project');
-  const hoods=Object.keys(HOODS).map(k=>[k,P.filter(p=>p.neighborhood===k)]).filter(x=>x[1].length).sort((a,b)=>b[1].length-a[1].length).slice(0,5);
+  const hoods=Object.keys(HOODS).map(k=>[k,P.filter(p=>p.neighborhood===k).sort((a,b)=>(a.collage?1:0)-(b.collage?1:0))]).filter(x=>x[1].length).sort((a,b)=>b[1].length-a[1].length).slice(0,5);
   const heroP=CONFIG.HERO.map(id=>P.find(p=>p.id===id)).filter(Boolean);
   const value=P.reduce((s,p)=>s+(p.price||0),0);
   return `<section class="hero">${SCENE}<div class="slides">${heroP.map((p,i)=>`<img src="${esc(img(p.images[0]))}" data-local="${esc(cover(p))}" alt="" class="${i?'':'on'}" data-id="${esc(p.id)}">`).join('')}</div>
-  <a class="hero-cap" id="heroCap" href="#p-${esc(heroP[0]?.id||'')}">${esc(f(heroP[0]||{},'title'))}</a>
+
   <div class="wrap"><h1>${t('heroA')} <b>${t('heroB')}</b></h1><p>${t('heroP')}</p>
   <form class="search" id="heroSearch">${selects(true)}<button class="btn solid">${ic('search')}${t('search')}</button></form></div>
   <div class="hero-dots">${heroP.map((p,i)=>`<button class="${i?'':'on'}" data-hero="${i}" aria-label="${i+1}"></button>`).join('')}</div></section>
-  <section class="stats wrap"><div><b class="num">${P.length}</b><span>${t('stActive')}</span></div><div><b class="num">${P.filter(p=>p.exclusive).length}</b><span>${t('stExcl')}</span></div>
-   <div><b class="num">${new Set(P.map(p=>p.neighborhood)).size}</b><span>${t('stHoods')}</span></div><div><b class="num">${shortMoney(value)}</b><span>${t('stValue')}</span></div></section>
+
   <section class="band"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('featured')}</h2><p>${t('featuredP')}</p></div>
    <div class="arrows"><button data-car="-1" aria-label="prev">${ic('arrow','ico flipl')}</button><button data-car="1" aria-label="next">${ic('arrow','ico flip')}</button></div></div>
    <div class="car"><div class="ctrack" id="car">${ex.map(bigCard).join('')}</div></div></div></section>
   ${projects.map((p,i)=>`<section class="split ${i%2?'rev':''}"><div class="photo">${pic(p.images[0],L(HOODS[p.neighborhood]),false,cover(p))}</div><div class="txt"><small>${t('projH')} · ${esc(L(HOODS[p.neighborhood]))}</small><h2>${esc(f(p,'title'))}</h2><p>${esc(f(p,'description').split('\n').filter(Boolean).slice(1,2).join(''))}</p><div class="num" style="font-size:22px">${esc(p['price_note_'+lang]||money(p.price))}</div><p><a class="btn light" href="#p-${esc(p.id)}">${t('projBtn')} ${ic('arrow','ico flip')}</a></p></div></section>`).join('')}
-  <section class="band"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('latest')}</h2><p>${t('latestP')}</p></div><a class="btn" href="#listings">${t('all')} (${P.length})</a></div>
+  <section class="band"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('latest')}</h2><p>${t('latestP')}</p></div><a class="btn" href="#listings">${t('all')}</a></div>
    <div class="grid">${latest.map(card).join('')}</div></div></section>
   <section class="band alt"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('findH')}</h2></div></div>
    <form class="finder" id="finder">${selects(false)}<button class="btn solid">${ic('search')}${t('search')}</button></form></div></section>
   <section class="band"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('hoodsH')}</h2><p>${t('hoodsP')}</p></div></div>
-   <div class="mosaic">${hoods.map(([k,list])=>`<a class="tile" href="#hood-${k.replace(/_/g,'-')}">${pic(list[0].images[0],'',false,cover(list[0]))}<div class="t"><b>${esc(L(HOODS[k]))}</b><span>${hoodN(k)}</span></div></a>`).join('')}</div></div></section>
+   <div class="mosaic">${hoods.map(([k,list])=>`<a class="tile" href="#hood-${k.replace(/_/g,'-')}">${pic(list[0].images[0],'',false,cover(list[0]))}<div class="t"><b>${esc(L(HOODS[k]))}</b><span>${t('explore')}</span></div></a>`).join('')}</div></div></section>
   <section class="band alt"><div class="wrap"><div class="head"><div><span class="rule"></span><h2>${t('teamH')}</h2><p>${t('teamP')}</p></div><a class="btn" href="#team">${t('meet')}</a></div>
    <div class="team">${A.slice(0,4).map(member).join('')}</div></div></section>
   ${cta()}`}
@@ -436,7 +437,7 @@ const viewListings=()=>`<div class="spacer"></div><section class="wrap"><div cla
   <form class="filters" id="filters">${selects(true).replace(/<label>/g,'<label>')}<label><span>${t('sort')}</span><select name="sort">${[['rec','sNew'],['low','sLow'],['high','sHigh'],['size','sSize']].map(([v,k])=>`<option value="${v}" ${F.sort===v?'selected':''}>${t(k)}</option>`).join('')}</select></label></form>
   <div class="toggles"><div><button class="pill ${F.excl?'on':''}" data-tog="excl" aria-pressed="${F.excl}">${t('excl')}</button><button class="pill ${F.fav?'on':''}" data-tog="fav" aria-pressed="${F.fav}">${ic('heart','ico')} ${t('onlyFav')}</button><button class="pill" id="reset">${t('reset')}</button></div><span class="count" id="count"></span></div>
   <div id="results" style="padding-bottom:90px"></div></section>`;
-function renderResults(){const r=filtered();$('#count').textContent=r.length+' '+t('results');$('#results').innerHTML=r.length?`<div class="grid">${r.map(card).join('')}</div>`:`<div class="empty">${t('none')}</div>`}
+function renderResults(){const r=filtered();$('#count').textContent='';$('#results').innerHTML=r.length?`<div class="grid">${r.map(card).join('')}</div>`:`<div class="empty">${t('none')}</div>`}
 
 function viewProperty(id){
   const p=P.find(x=>x.id===id);if(!p)return viewListings();
@@ -467,7 +468,7 @@ function viewProperty(id){
 const viewTeam=()=>`<div class="spacer"></div><section class="wrap"><div class="pagehead"><span class="rule"></span><h1>${t('teamH')}</h1><p style="color:var(--mute)">${t('teamP')}</p></div><div class="team" style="padding:20px 0 100px">${A.map(member).join('')}</div></section>${cta()}`;
 const viewAbout=()=>`<div class="spacer"></div><section class="band"><div class="wrap two"><div><span class="rule"></span><h1 style="font-size:clamp(32px,4vw,50px)">${t('aboutH')}</h1><p style="font-size:19px;font-weight:300;color:var(--mute);margin-top:20px">${t('aboutP')}</p></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:36px 28px;align-content:center">${t('why').map(w=>`<div><span class="rule"></span><h3>${w[0]}</h3><p style="color:var(--mute);margin:6px 0 0">${w[1]}</p></div>`).join('')}</div></div></section>
-  <section class="stats wrap" style="border-top:1px solid var(--line)"><div><b class="num">${P.length}</b><span>${t('stActive')}</span></div><div><b class="num">${A.length}</b><span>${t('team')}</span></div><div><b class="num">${new Set(P.map(p=>p.neighborhood)).size}</b><span>${t('stHoods')}</span></div><div><b class="num">2</b><span>${lang==='he'?'שפות שירות':'Service languages'}</span></div></section>
+
   <section class="band cta"><div class="wrap"><div><h2>${t('joinH')}</h2><p>${t('joinP')}</p></div><a class="btn gold" href="#contact">${t('joinBtn')}</a></div></section>`;
 const viewContact=()=>`<div class="spacer"></div><section class="band"><div class="wrap two"><div><span class="rule"></span><h1 style="font-size:clamp(32px,4vw,50px)">${t('cH')}</h1><p style="color:var(--mute);font-size:18px;font-weight:300">${t('cP')}</p>
   <div class="cinfo"><div>${ic('pin')}<div><b>${t('address')}</b>${lang==='he'?CONFIG.ADDRESS_HE:CONFIG.ADDRESS_EN}</div></div><div>${ic('phone')}<div><b>${t('office')}</b><a class="ltr" href="tel:${CONFIG.OFFICE_PHONE}">${telFmt(CONFIG.OFFICE_PHONE)}</a></div></div>
@@ -502,7 +503,7 @@ function chrome(){
   $('#fnav').innerHTML=`<h4>${t('nav')}</h4>`+['listings','projects','team','about','contact'].map(k=>`<a href="#${k}">${t(k)}</a>`).join('');
   $('#fhoods').innerHTML=`<h4>${t('hoodsH')}</h4>`+[...new Set(P.map(p=>p.neighborhood))].slice(0,6).map(k=>`<a href="#hood-${k.replace(/_/g,'-')}">${esc(L(HOODS[k]))}</a>`).join('');
   $('#fcontact').innerHTML=`<h4>${t('contact')}</h4><a>${lang==='he'?CONFIG.ADDRESS_HE:CONFIG.ADDRESS_EN}</a><a class="ltr" href="tel:${CONFIG.OFFICE_PHONE}">${telFmt(CONFIG.OFFICE_PHONE)}</a><a href="mailto:${CONFIG.EMAIL}">${CONFIG.EMAIL}</a>`;
-  $('#tabs').innerHTML=`<a class="w" href="${wa(CONFIG.OFFICE_WA)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a><a href="#listings" aria-label="${t('search')}">${ic('search')}</a><a href="#contact" aria-label="${t('contact')}">${ic('mail')}</a>`;
+  $('#tabs').innerHTML=`<a class="w" href="${wa(CONFIG.OFFICE_WA)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a>`;
   $('#mbar').innerHTML=`<a href="tel:${CONFIG.OFFICE_PHONE}">${ic('phone')}${t('call')}</a><a class="w" href="${wa(CONFIG.OFFICE_WA)}" target="_blank" rel="noopener">${ic('wa')}${t('waAsk')}</a>`;
   $('#yr').textContent=new Date().getFullYear()}
 
