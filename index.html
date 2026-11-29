@@ -149,6 +149,8 @@ nav a.on::after,nav a:hover::after{transform:scaleX(1)}
 .finder select,.filters select{min-height:52px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px;width:100%}
 /* listings page */
 .filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:8px 0 18px}
+.fdet>summary{display:none}
+@media(max-width:600px){.fdet>summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 16px;border:1px solid var(--line);background:var(--card);cursor:pointer;list-style:none;font-weight:500;margin:4px 0 12px}.fdet>summary::-webkit-details-marker{display:none}.fdet>summary::after{content:"+";font-size:22px;color:var(--gold)}.fdet[open]>summary::after{content:"–"}}
 .filters label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--mute)}
 .toggles{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:14px 0;border-block:1px solid var(--line);margin-bottom:34px}
 .toggles div{display:flex;gap:10px;flex-wrap:wrap}
@@ -431,10 +433,11 @@ const member=a=>`<div class="member">${avatar(a)}<h3>${esc(f(a,'name'))}</h3><p>
 
 function filtered(){
   let r=P.filter(p=>(!F.hood||p.neighborhood===F.hood)&&(!F.type||p.property_type===F.type)&&(!F.max||p.price<=+F.max)&&(!F.beds||(p.bedrooms||0)>=+F.beds)&&(!F.excl||p.exclusive)&&(!F.fav||favs.includes(p.id)));
+  if(!F.sort||F.sort==='rec')r=[...r].sort((a,b)=>(a.collage?1:0)-(b.collage?1:0));
   if(F.sort==='low')r=[...r].sort((a,b)=>(a.price||9e9)-(b.price||9e9));if(F.sort==='high')r=[...r].sort((a,b)=>(b.price||0)-(a.price||0));if(F.sort==='size')r=[...r].sort((a,b)=>b.sqm-a.sqm);
   return r}
 const viewListings=()=>`<div class="spacer"></div><section class="wrap"><div class="pagehead"><span class="rule"></span><h1>${F.hood?esc(L(HOODS[F.hood])):t('listings')}</h1></div>
-  <form class="filters" id="filters">${selects(true).replace(/<label>/g,'<label>')}<label><span>${t('sort')}</span><select name="sort">${[['rec','sNew'],['low','sLow'],['high','sHigh'],['size','sSize']].map(([v,k])=>`<option value="${v}" ${F.sort===v?'selected':''}>${t(k)}</option>`).join('')}</select></label></form>
+  <details class="fdet" ${innerWidth>600||F.hood||F.type||F.max||F.beds?'open':''}><summary>${lang==='en'?'Filter & sort':'סינון ומיון'}</summary><form class="filters" id="filters">${selects(true).replace(/<label>/g,'<label>')}<label><span>${t('sort')}</span><select name="sort">${[['rec','sNew'],['low','sLow'],['high','sHigh'],['size','sSize']].map(([v,k])=>`<option value="${v}" ${F.sort===v?'selected':''}>${t(k)}</option>`).join('')}</select></label></form></details>
   <div class="toggles"><div><button class="pill ${F.excl?'on':''}" data-tog="excl" aria-pressed="${F.excl}">${t('excl')}</button><button class="pill ${F.fav?'on':''}" data-tog="fav" aria-pressed="${F.fav}">${ic('heart','ico')} ${t('onlyFav')}</button><button class="pill" id="reset">${t('reset')}</button></div><span class="count" id="count"></span></div>
   <div id="results" style="padding-bottom:90px"></div></section>`;
 function renderResults(){const r=filtered();$('#count').textContent='';$('#results').innerHTML=r.length?`<div class="grid">${r.map(card).join('')}</div>`:`<div class="empty">${t('none')}</div>`}
