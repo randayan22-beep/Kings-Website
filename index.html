@@ -349,7 +349,8 @@ const L=pair=>pair?pair[lang==='he'?0:1]:'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(o,k)=>o[k+'_'+lang]||o[k+'_'+(lang==='he'?'en':'he')]||'';
 const loc=()=>lang==='he'?'he-IL':'en-US';
-const img=s=>{if(!s)return'';if(s.startsWith('w/'))return 'img/'+s;const m=s.startsWith('m:'),n=s.replace(/^(m:|p:|public\/)/,'');return CONFIG.IMG_BASE+(m?'mp/public/':'public/')+CONFIG.APP+'/'+n};
+const SB_PHOTOS='https://fqnvnaprmoujmxlizhva.supabase.co/storage/v1/object/public/property-photos/';
+const img=s=>{if(!s)return'';if(s.startsWith('sb:'))return SB_PHOTOS+s.slice(3);if(/^https?:/.test(s))return s;if(s.startsWith('w/'))return 'img/'+s;const m=s.startsWith('m:'),n=s.replace(/^(m:|p:|public\/)/,'');return CONFIG.IMG_BASE+(m?'mp/public/':'public/')+CONFIG.APP+'/'+n};
 const money=n=>n?'₪'+Number(n).toLocaleString(loc()):t('onReq');
 const shortMoney=n=>'₪'+(n/1e6).toLocaleString(loc(),{maximumFractionDigits:1})+'M';
 const wa=(num,text)=>'https://wa.me/'+num.replace(/\D/g,'')+(text?'?text='+encodeURIComponent(text):'');
@@ -360,7 +361,7 @@ const ic=(n,c='ico')=>`<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const hoodN=k=>{const n=P.filter(p=>p.neighborhood===k).length;return n+' '+(n===1?t('prop1'):t('props'))};
 const FALL='<div class="fb"><div><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 58V30L32 10l24 20v28"/><path d="M24 58V40a8 8 0 0116 0v18"/><path d="M4 58h56"/></svg><span></span></div></div>';
 const pic=(src,label,eager,local)=>`<div class="pic"><img src="${esc(img(src))}" alt="${esc(label)}" ${eager?'':'loading="lazy"'} data-fb="${esc(label)}"${local?` data-local="${esc(local)}"`:''}></div>`;
-const cover=p=>p.images[0]?.startsWith('w/')?'img/'+p.images[0]:'img/'+p.id+'.jpg'; /* small local copy of each cover photo */
+const cover=p=>p._new?img(p.images[0]):p.images[0]?.startsWith('w/')?'img/'+p.images[0]:'img/'+p.id+'.jpg'; /* small local copy of each cover photo */
 
 /* a photo that fails to load (artifact previews block remote images) becomes a branded panel */
 document.addEventListener('error',e=>{const el=e.target;if(el.tagName!=='IMG')return;
@@ -542,8 +543,21 @@ window.addEventListener('scroll',onScroll,{passive:true});
 document.addEventListener('keydown',e=>{if($('#lb').classList.contains('open')){if(e.key==='Escape')closeLb();if(e.key==='ArrowLeft'||e.key==='ArrowRight')step($('#lbTrack'),(e.key==='ArrowRight'?1:-1)*(lang==='he'?-1:1))}});
 window.addEventListener('hashchange',()=>{closeLb();render()});
 
-Promise.all([fetch('data/properties.json').then(r=>r.json()),fetch('data/agents.json').then(r=>r.json())])
-  .then(([p,a])=>{P=p;A=a;chrome();render()})
+/* Live listings: the CRM's "מוצג באתר" switch decides what appears here (Supabase, public read of on-site rows only).
+   data/properties.json keeps the English texts and serves as a fallback if the database can't be reached. */
+const CRM_API='https://fqnvnaprmoujmxlizhva.supabase.co/rest/v1/crm_properties?select=id,title,deal,type,hood,price,rooms,sqm,floor,total_floors,description,photos,exclusive,owner_key,site,created_at&order=created_at.desc';
+const CRM_KEY='sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
+const AGENT_OF={ran:'695efbbc3c9b47c09b7cd9c2',yehonatan:'695efbbc3c9b47c09b7cd9c1',israel:'695f10cc0935ff1e57aabcc0',refael:'695efbbc3c9b47c09b7cd9c3',tova:'6964d579ca3d22aed51dfe3e',david:'6964d43ee5ed28436b526e9e',zakaria:'6964d49a7ff50bcd8f26213d',eliyahu:'6978a1f9f8b438436657036b',shimon:'wa-shimon-abitbul'};
+function mergeLive(json,rows){const J=new Map(json.map(p=>[p.id,p]));
+  const slugOf=h=>Object.keys(HOODS).find(k=>HOODS[k][0]===h)||'';const typeOf=t=>Object.keys(TYPES).find(k=>TYPES[k][0]===t)||'apartment';
+  return rows.map(r=>{const base=J.get(r.id),site=r.site||{};const imgs=(r.photos||[]).length?r.photos:(base?.images||[]);
+    if(base)return{...base,price:r.price??base.price,sqm:r.sqm??base.sqm,exclusive:!!r.exclusive,images:imgs};
+    return{id:r.id,_new:true,title_he:r.title,title_en:site.title_en||r.title,neighborhood:site.neighborhood||slugOf(r.hood),property_type:site.property_type||typeOf(r.type),purpose:r.deal==='השכרה'?'rent':'sale',
+      price:r.price,sqm:r.sqm,bedrooms:site.bedrooms??(r.rooms?Math.max(1,Math.floor(r.rooms)-1):null),floor:r.floor,total_floors:r.total_floors,exclusive:!!r.exclusive,agent_id:site.agent_id||AGENT_OF[r.owner_key]||'',
+      amenities:site.amenities||[],description_he:r.description||'',description_en:site.description_en||r.description||'',images:imgs,collage:false}})}
+const live=fetch(CRM_API,{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
+Promise.all([fetch('data/properties.json').then(r=>r.json()),fetch('data/agents.json').then(r=>r.json()),live])
+  .then(([p,a,rows])=>{P=Array.isArray(rows)?mergeLive(p,rows):p;A=a;chrome();render()})
   .catch(()=>{$('#app').innerHTML='<section class="band"><div class="wrap"><p>Could not load listings.</p></div></section>'});
 }
 </script>
