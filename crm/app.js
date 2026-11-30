@@ -12,7 +12,7 @@ const TYPES = ['דירה','פנטהאוז','דופלקס','דירת גן','בי�
 const STATUS = ['פעיל','במשא ומתן','נמכר','מוקפא'];
 const COLORS = ['#0a1c33','#7a5d17','#14532d','#6b2737','#1e3a8a','#5b3a8a','#0f766e','#9a3412'];
 
-let A = [], props = {}, clients = {}, SIGN = [], MKT = [], INBOX = [], me = '', meRow = null, tab = 'props', loadedAt = 0;
+let A = [], props = {}, clients = {}, SIGN = [], MKT = [], INBOX = [], me = '', meRow = null, tab = 'today', loadedAt = 0;
 const sel = new Set(), msel = new Set();
 const F = { q: '', view: 'all', hood: '', sort: 'new' };
 const MF0 = { q: '', hoods: [], srcs: [], types: [], rMin: '', rMax: '', pMin: '', pMax: '', sMin: '', sMax: '', ppmMax: '', age: '', drop: false, shown: 60, sort: 'new' };
@@ -45,7 +45,7 @@ const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.messa
 /* ---------- data ---------- */
 const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false });
 const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false } });
-const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at });
+const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at, lastContact: r.last_contact_at });
 
 async function loadAll() {
   const [pr, pv, cl, mk, ib, sg] = await Promise.all([
@@ -63,6 +63,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
+  await loadToday();
   loadedAt = Date.now();
   signThumbs();
 }
@@ -242,7 +243,8 @@ function clientDetail(id) {
   sheet(`<div class="sh"><h2>${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', c.type, (c.hoods || []).join(', '), 'סוכן: ' + (ag(c.agent)?.name || '')].filter(Boolean).map(esc).join(' · ')}</div>
   ${c.notes ? `<p class="desc" style="margin-top:8px">${esc(c.notes)}</p>` : ''}
-  <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button>${c.phone ? `<a class="btn sm wa" href="${wa(c.phone)}" target="_blank" rel="noopener">${ic('wa')}וואטסאפ ללקוח</a>` : ''}</div>
+  <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button>${c.phone ? `<a class="btn sm" href="${wa(c.phone)}" target="_blank" rel="noopener">${ic('wa')}וואטסאפ ללקוח</a>` : ''}${readyFor(c).length ? `<button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}${readyFor(c).length} נכסים מוכנים לשליחה</button>` : ''}</div>
+  ${activityBox(c.id)}
   <div class="box"><h3>מנכסי המשרד · ${office.length} מתאימים</h3>${office.slice(0, 12).map(([s, p]) => mini(p, s, true)).join('') || '<p class="note">אין כרגע נכס של המשרד שמתאים.</p>'}
    ${office.length ? `<button class="btn wa sm" style="margin-top:10px" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ${Math.min(office.length, 8)} המתאימים ביותר ללקוח</button>` : ''}</div>
   <div class="box"><h3>מהשוק – משרדים אחרים · ${mk.length} מתאימים</h3><p class="note" style="margin-top:0">לעבודה בשיתוף פעולה מול המשרד המפרסם. סמנו כמה ושלחו בהודעה אחת.</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('') || '<p class="note">אין התאמה בשוק.</p>'}
@@ -276,6 +278,7 @@ function clientSheet(id, pre) {
   <label>סוכן מטפל<select name="agent" ${isAdmin() ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${c.agent === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
   <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">שכונות</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${HOODS.map(h => `<label class="chip ${c.hoods?.includes(h) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="hoods" value="${h}" ${c.hoods?.includes(h) ? 'checked' : ''} hidden>${h}</label>`).join('')}</div></fieldset>
   <label class="full">הערות<textarea name="notes">${esc(c.notes || '')}</textarea></label>
+  ${id ? '' : '<label class="chk full"><input type="checkbox" name="plan" checked>להפעיל תוכנית מעקב "לקוח חדש" (הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21)</label>'}
   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
   const s = $('#sheet'); s.dataset.cid = id || ''; s.dataset.csrc = pre?.source || '';
 }
@@ -354,7 +357,7 @@ function marketSendSheet(ids, cid) {
 }
 async function shareWithImages() {
   const s = $('#sheet'); const ids = s.dataset.ids.split(','); const text = $('#msg').value;
-  const urls = s.dataset.kind === 'market' ? ids.map(id => MKT.find(m => m.id === id)?.thumb).filter(Boolean) : ids.map(id => purl(props[id]?.photos?.[0])).filter(Boolean);
+  const urls = s.dataset.kind === 'mixed' ? mixedItems().map(x => x.k === 'm' ? x.p.thumb : purl(x.p.photos?.[0])).filter(Boolean) : s.dataset.kind === 'market' ? ids.map(id => MKT.find(m => m.id === id)?.thumb).filter(Boolean) : ids.map(id => purl(props[id]?.photos?.[0])).filter(Boolean);
   toast('מכין תמונות…');
   const files = [];
   for (const [i, u] of urls.slice(0, 10).entries()) { try { const b = await fetch(u).then(r => r.ok ? r.blob() : null); if (b) files.push(new File([b], `nekes-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })); } catch (_) { } }
@@ -456,10 +459,217 @@ function meSheet() {
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="pw">החלפת סיסמה</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div></div>`);
 }
 
+/* ---------- "היום": daily work for each agent ---------- */
+// Follow-up plans: a sequence of tasks that starts when a client is added, after a viewing, or to revive a quiet client.
+const PLANS = {
+  new: { name: 'לקוח חדש', steps: [
+    { d: 0, title: 'הודעת היכרות', action: 'whatsapp', tpl: 'שלום {first}, כאן {agent} מ-KINGS Jerusalem. שמחתי להכיר! כדי שאשלח לך רק נכסים שבאמת מתאימים – מה הכי חשוב לך בבית הבא?' },
+    { d: 2, title: 'לשלוח נכסים מתאימים', action: 'send' },
+    { d: 7, title: 'שיחת בירור – תקציב, שכונות, לוח זמנים', action: 'call' },
+    { d: 21, title: 'בדיקת מצב', action: 'whatsapp', tpl: 'היי {first}, רציתי לבדוק איך מתקדם החיפוש. נכנסו כמה נכסים חדשים – לשלוח לך?' }] },
+  viewing: { name: 'אחרי ביקור', steps: [
+    { d: 1, title: 'לשאול איך היה הביקור', action: 'whatsapp', tpl: 'היי {first}, איך היה הביקור{prop}? אשמח לשמוע מה אהבת ומה פחות – זה יעזור לי לדייק את הנכסים הבאים.' },
+    { d: 3, title: 'לשלוח נכסים דומים', action: 'send' },
+    { d: 14, title: 'שיחת החלטה – להתקדם להצעה או להמשיך לחפש', action: 'call' }] },
+  revive: { name: 'חידוש קשר', steps: [
+    { d: 0, title: 'הודעת חידוש קשר', action: 'whatsapp', tpl: 'היי {first}, כאן {agent} מ-KINGS. עדיין מחפשים? נכנסו לאחרונה נכסים שיכולים להתאים לך – לשלוח?' },
+    { d: 2, title: 'לשלוח נכסים מתאימים', action: 'send' },
+    { d: 10, title: 'שיחת טלפון', action: 'call' }] },
+};
+const ACT_LABEL = { call: 'שיחה', whatsapp: 'הודעה', viewing: 'ביקור בנכס', sent: 'נשלחו נכסים', note: 'הערה' };
+let TASKS = [], ACTS = [], SENT = new Map(), TV = { as: '' };
+const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const daysSince = t => t ? Math.floor((Date.now() - new Date(t).getTime()) / 864e5) : 999;
+const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
+const fillTpl = (tpl, c, extra = {}) => tpl.replace('{first}', firstName(c?.name)).replace('{agent}', ag(me)?.name || '').replace('{prop}', extra.prop ? ' ב' + extra.prop : '');
+const agentOf = () => (isAdmin() && TV.as) ? TV.as : me;
+const myClients = k => Object.values(clients).filter(c => c.agent === k);
+const sentSet = cid => SENT.get(cid) || new Map();
+
+async function loadToday() {
+  const since = new Date(Date.now() - 45 * 864e5).toISOString();
+  const [t, a, s] = await Promise.all([
+    sb.from('crm_tasks').select('*').or(`status.eq.open,done_at.gte.${since}`).order('due', { ascending: true }).limit(3000),
+    sb.from('crm_activities').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(5000),
+    sb.from('crm_client_sent').select('*'),
+  ]);
+  TASKS = t.error ? [] : t.data; ACTS = a.error ? [] : a.data;
+  SENT = new Map(); for (const r of (s.error ? [] : s.data)) { if (!SENT.has(r.client_id)) SENT.set(r.client_id, new Map()); SENT.get(r.client_id).set(r.item_id, r.status); }
+}
+async function startPlan(cid, plan, extra = {}) {
+  const c = clients[cid]; if (!c) return;
+  const open = TASKS.filter(t => t.client_id === cid && t.status === 'open' && t.plan === plan);
+  if (open.length) { await sb.from('crm_tasks').update({ status: 'skipped', done_at: new Date().toISOString() }).in('id', open.map(t => t.id)); open.forEach(t => { t.status = 'skipped'; }); }
+  const base = todayISO();
+  const rows = PLANS[plan].steps.map((st, i) => ({ client_id: cid, property_id: extra.propId || null, agent_key: c.agent, plan, step: i, title: st.title, action: st.action, due: addDays(base, st.d) }));
+  const { data, error } = await sb.from('crm_tasks').insert(rows).select();
+  if (error) throw error; TASKS.push(...(data || []));
+}
+async function logActivity(cid, kind, note = '', items = [], propId = null) {
+  const c = clients[cid]; if (!c) return;
+  const row = { client_id: cid, agent_key: c.agent, kind, note: note || null, items, property_id: propId };
+  const { data, error } = await sb.from('crm_activities').insert(row).select().single(); if (error) throw error;
+  ACTS.unshift(data || { ...row, created_at: new Date().toISOString() });
+  const now = new Date().toISOString(); c.lastContact = now;
+  await sb.from('crm_clients').update({ last_contact_at: now }).eq('id', cid);
+}
+async function closeTasks(ids, status = 'done') {
+  if (!ids.length) return;
+  const now = new Date().toISOString();
+  const { error } = await sb.from('crm_tasks').update({ status, done_at: now }).in('id', ids); if (error) throw error;
+  for (const t of TASKS) if (ids.includes(t.id)) { t.status = status; t.done_at = now; }
+}
+async function markSent(cid, ids, status = 'sent') {
+  if (!cid || !ids.length) return;
+  const rows = ids.map(item_id => ({ client_id: cid, item_id, status, by_key: me, at: new Date().toISOString() }));
+  const { error } = await sb.from('crm_client_sent').upsert(rows); if (error) throw error;
+  if (!SENT.has(cid)) SENT.set(cid, new Map()); for (const i of ids) SENT.get(cid).set(i, status);
+}
+// Ready matches: strong matches (60%+) the client has not been sent or dismissed. Office listings first, then new market listings.
+function readyFor(c, max = 6) {
+  const done = sentSet(c.id);
+  const office = ranked(c, officeOpen()).filter(([s, p]) => s >= 60 && !done.has(p.id)).map(([s, p]) => ({ k: 'o', s, p, fresh: daysSince(p.created) <= 14 }));
+  const mk = ranked(c, MKT).filter(([s, m]) => s >= 60 && !done.has(m.id)).map(([s, m]) => ({ k: 'm', s, p: m, fresh: isNew(m.first, 14) }));
+  return [...office, ...mk].sort((a, b) => (b.k === 'o') - (a.k === 'o') || (b.fresh - a.fresh) || b.s - a.s).slice(0, max);
+}
+function staleClients(k) {
+  return myClients(k).filter(c => daysSince(c.lastContact || c.created) >= 14 && !TASKS.some(t => t.client_id === c.id && t.status === 'open'))
+    .sort((a, b) => daysSince(b.lastContact || b.created) - daysSince(a.lastContact || a.created));
+}
+function dueTasks(k) { const t = todayISO(); return TASKS.filter(x => x.agent_key === k && x.status === 'open' && x.due <= t).sort((a, b) => a.due.localeCompare(b.due)); }
+function signNotIn(k) {
+  const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
+  const names = A.find(a => a.id === k);
+  return SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)) && (!isAdmin() || !TV.as || (names && (s.agent === names.name || (names.signNames || []).includes(s.agent)))));
+}
+
+function taskRow(t) {
+  const c = clients[t.client_id]; const late = daysSince(t.due + 'T00:00:00') ;
+  const lateTxt = t.due < todayISO() ? `<span class="b b-drop">באיחור ${late} ${late === 1 ? 'יום' : 'ימים'}</span>` : '<span class="b b-new">היום</span>';
+  const act = t.action === 'whatsapp' ? `<button class="btn sm wa" data-tdo="wa" data-tid="${t.id}">${ic('wa')}שליחת הודעה</button>`
+    : t.action === 'send' ? `<button class="btn sm wa" data-tdo="send" data-tid="${t.id}">${ic('wa')}שליחת נכסים (${c ? readyFor(c).length : 0})</button>`
+    : t.action === 'call' ? `${c?.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}חיוג</a>` : ''}<button class="btn sm pri" data-tdo="talked" data-tid="${t.id}">דיברנו</button>` : '';
+  return `<div class="lc task"><div class="grow"><div class="top"><b>${esc(t.title)}</b> ${lateTxt}</div>
+   <div class="meta">${c ? `<a href="#" data-cli="${esc(c.id)}">${esc(c.name)}</a>` : 'לקוח שנמחק'} · ${esc(PLANS[t.plan]?.name || 'משימה')}${t.step != null && PLANS[t.plan] ? ` · שלב ${t.step + 1} מתוך ${PLANS[t.plan].steps.length}` : ''}${isAdmin() && t.agent_key !== me ? ' · ' + esc(ag(t.agent_key)?.name || '') : ''}</div>
+   <div class="acts">${act}${t.action !== 'call' ? `<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button>` : ''}<button class="btn sm" data-tdo="later" data-tid="${t.id}">מחר</button><button class="btn sm" data-tdo="skip" data-tid="${t.id}">דילוג</button></div></div></div>`;
+}
+function readyCard(c, items) {
+  return `<div class="lc"><span class="av" style="background:${avColor(c.id)};width:40px;height:40px">${esc(initials(c.name))}</span><div class="grow">
+   <div class="top"><b>${esc(c.name)}</b> <span class="meta">${items.length} מוכנים לשליחה</span></div>
+   ${items.slice(0, 3).map(x => `<div class="meta">• ${money(x.p.price)} · ${esc([x.p.hood, x.p.rooms && x.p.rooms + ' חד׳', x.p.sqm && x.p.sqm + ' מ״ר'].filter(Boolean).join(' · '))} · ${x.k === 'o' ? '<b>KINGS</b>' : esc(x.p.src)}${x.fresh ? ' <span class="b b-new">חדש</span>' : ''} <span class="sc" style="font-size:11px">${x.s}%</span></div>`).join('')}
+   <div class="acts"><button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}הכנת הודעה ושליחה</button><button class="btn sm" data-cli="${esc(c.id)}">כרטיס לקוח</button><button class="btn sm" data-rdismiss="${esc(c.id)}">לא רלוונטי</button></div></div></div>`;
+}
+function teamTable() {
+  const wk = Date.now() - 7 * 864e5, t = todayISO();
+  const rows = A.filter(a => a.activated || myClients(a.id).length).map(a => {
+    const cl = myClients(a.id); const open = TASKS.filter(x => x.agent_key === a.id && x.status === 'open');
+    const acts = ACTS.filter(x => x.agent_key === a.id); const week = acts.filter(x => new Date(x.created_at) > wk).length;
+    const last = acts[0]?.created_at; const ready = cl.filter(c => readyFor(c, 1).length).length;
+    return { a, cl: cl.length, due: open.filter(x => x.due <= t).length, late: open.filter(x => x.due < t).length, week, last, ready };
+  }).sort((x, y) => x.week - y.week || y.late - x.late);
+  return `<div class="box"><h3>פעילות הצוות – 7 ימים אחרונים</h3><p class="note" style="margin-top:0">מסודר מהפחות פעיל. "לעורר" שולח לסוכן בוואטסאפ את מה שמחכה לו במערכת.</p>
+   <div style="overflow-x:auto"><table class="tt"><thead><tr><th>סוכן</th><th>לקוחות</th><th>משימות היום</th><th>באיחור</th><th>מוכנים לשליחה</th><th>פעולות השבוע</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>
+   ${rows.map(r => `<tr class="${r.week ? '' : 'idle'}"><td><button class="lnk" data-tvas="${r.a.id}">${esc(r.a.name)}</button>${r.a.activated ? '' : ' <small style="color:var(--mute)">(לא הופעל)</small>'}</td><td>${r.cl}</td><td>${r.due}</td><td>${r.late ? `<b style="color:#9b1c1c">${r.late}</b>` : 0}</td><td>${r.ready}</td><td>${r.week}</td><td>${r.last ? dmy(r.last) : '—'}</td><td>${r.a.id !== me && r.a.phone ? `<button class="btn sm wa" data-nudge="${r.a.id}" data-n="${r.due}|${r.ready}">${ic('wa')}לעורר</button>` : ''}</td></tr>`).join('')}
+   </tbody></table></div></div>`;
+}
+function viewToday() {
+  const k = agentOf(); const who = ag(k); const due = dueTasks(k);
+  const cl = myClients(k); const ready = cl.map(c => [c, readyFor(c)]).filter(([, x]) => x.length).sort((a, b) => b[1].length - a[1].length || b[1][0].s - a[1][0].s);
+  const stale = staleClients(k); const sign = signNotIn(k);
+  const excl = all().filter(p => p.owner === k && p.exclUntil && daysSince(p.exclUntil) >= -30 && p.status !== 'נמכר').sort((a, b) => String(a.exclUntil).localeCompare(String(b.exclUntil)));
+  const newOffice = officeOpen().filter(p => daysSince(p.created) <= 14);
+  const dup = findDup().slice(0, 3);
+  const doneToday = TASKS.filter(t => t.agent_key === k && t.status === 'done' && t.done_at && new Date(t.done_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) === todayISO()).length;
+  const hour = +new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jerusalem' });
+  const hi = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
+  const quiet = !due.length && !ready.length;
+  return `${isAdmin() ? `<div class="tools"><label class="sel" style="display:flex;gap:6px;align-items:center;padding:0 10px">מציג עבור<select id="tvas" style="border:0;background:transparent;font:inherit;color:inherit"><option value="">אני (${esc(ag(me)?.name || '')})</option>${A.filter(a => a.id !== me).map(a => `<option value="${a.id}" ${TV.as === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>` : ''}
+  <div class="hello"><div><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} משימות בוצעו היום` : ''}</p></div>
+   <div class="kpis"><div><b>${due.length}</b><span>משימות להיום</span></div><div><b>${ready.length}</b><span>לקוחות עם נכסים מוכנים</span></div><div><b>${stale.length}</b><span>מחכים לקשר</span></div></div></div>
+  ${isAdmin() && !TV.as ? teamTable() : ''}
+  <div class="box"><h3>משימות להיום${due.length ? ` · ${due.length}` : ''}</h3>${due.length ? `<div class="list">${due.map(taskRow).join('')}</div>` : `<p class="note" style="margin:0">${cl.length ? 'אין משימות פתוחות להיום. למטה יש לקוחות ונכסים שאפשר לקדם כבר עכשיו.' : 'עוד אין לך לקוחות במערכת – התחל מ"מוכן להפעלה" למטה.'}</p>`}</div>
+  <div class="box"><h3>נכסים מוכנים לשליחה${ready.length ? ` · ${ready.length} לקוחות` : ''}</h3><p class="note" style="margin-top:0">נכסים שמתאימים ב-60% ומעלה ועוד לא נשלחו ללקוח. נכסי המשרד קודם, אחריהם מודעות חדשות מהשוק. אחרי שליחה הם לא יופיעו שוב.</p>
+   ${ready.length ? `<div class="list">${ready.slice(0, 8).map(([c, x]) => readyCard(c, x)).join('')}</div>` : '<p class="note" style="margin:0">אין כרגע התאמות חדשות. ככל שלכרטיסי הלקוחות יש תקציב, שכונות וחדרים – ההתאמות מדויקות יותר.</p>'}</div>
+  <div class="box"><h3>לקוחות שמחכים לקשר${stale.length ? ` · ${stale.length}` : ''}</h3><p class="note" style="margin-top:0">לא היה איתם קשר 14 יום ומעלה, ואין להם משימה פתוחה.</p>
+   ${stale.length ? `<div class="list">${stale.slice(0, 8).map(c => { const d = daysSince(c.lastContact || c.created); return `<div class="mrow"><div class="grow"><b><a href="#" data-cli="${esc(c.id)}">${esc(c.name)}</a></b><div class="meta">${c.lastContact ? `קשר אחרון לפני ${d} ימים` : `נוסף לפני ${d} ימים, עוד לא תועד קשר`}${readyFor(c).length ? ` · ${readyFor(c).length} נכסים מוכנים` : ''}</div></div><button class="btn sm wa" data-revive="${esc(c.id)}">${ic('wa')}חידוש קשר</button><button class="btn sm" data-log="call" data-lc="${esc(c.id)}">דיברנו</button></div>`; }).join('')}</div>` : '<p class="note" style="margin:0">כל הלקוחות בקשר. כל הכבוד.</p>'}</div>
+  <div class="box ${quiet ? 'starter' : ''}"><h3>${quiet ? 'אין הרבה על השולחן? הנה מאיפה להתחיל' : 'מוכן להפעלה'}</h3>
+   ${sign.length ? `<div class="mrow"><div class="grow"><b>${sign.length} מתעניינים מאפליקציית ההחתמות שעוד לא ב-CRM</b><div class="meta">${sign.slice(0, 3).map(s => esc(s.client_name)).join(' · ')}${sign.length > 3 ? '…' : ''} – הוספה פותחת להם תוכנית "לקוח חדש" עם משימות.</div></div><button class="btn sm pri" data-tab="clients">להוספה</button></div>` : ''}
+   ${newOffice.length ? `<div class="mrow"><div class="grow"><b>${newOffice.length} נכסים חדשים של המשרד מהשבועיים האחרונים</b><div class="meta">${newOffice.slice(0, 3).map(p => esc(p.title)).join(' · ')} – בדוק למי מהלקוחות שלך הם מתאימים, או שתף קישור בסטטוס.</div></div><button class="btn sm" data-open="${esc(newOffice[0].id)}">לנכס</button></div>` : ''}
+   ${dup.length ? `<div class="mrow"><div class="grow"><b>הזדמנויות גיוס: ${dup.length} נכסים שמשווקים אצל כמה מתווכים</b><div class="meta">${dup.map(([k2]) => esc(k2)).join(' · ')} – בעל נכס בלי בלעדיות הוא הזדמנות לפנייה.</div></div><button class="btn sm" data-tab="recruit">לגיוס</button></div>` : ''}
+   <div class="mrow"><div class="grow"><b>להכיר את השוק</b><div class="meta">${MKT.filter(m => isNew(m.first, 7)).length} מודעות חדשות השבוע בשוק. כל לקוח שתוסיף עם תקציב ושכונות יקבל מכאן התאמות אוטומטיות.</div></div><button class="btn sm" data-tab="market">לשוק</button></div>
+   <div class="mrow"><div class="grow"><b>להוסיף לקוח</b><div class="meta">כל לקוח חדש נכנס לתוכנית מעקב: הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21.</div></div><button class="btn sm pri" data-a="addClient">${ic('plus')}לקוח חדש</button></div></div>
+  ${excl.length ? `<div class="box"><h3>בלעדיות שמסתיימת</h3>${excl.map(p => `<div class="mrow" data-open="${esc(p.id)}"><div class="grow"><b>${esc(p.title)}</b><div class="meta">${daysSince(p.exclUntil) > 0 ? `הסתיימה לפני ${daysSince(p.exclUntil)} ימים` : `מסתיימת ב-${dmy(p.exclUntil)}`} – זמן לשיחה עם בעל הנכס על הארכה.</div></div></div>`).join('')}</div>` : ''}`;
+}
+
+// Combined message: office listings (with site link) and market listings (facts only) in one numbered list.
+function mixedMsg(items, c, lang = 'he') {
+  const en = lang === 'en';
+  const line = (x, i) => { const p = x.p; const n = items.length > 1 ? (i + 1) + '. ' : '';
+    if (x.k === 'o') return en ? `${n}${p.site?.title_en || factsEn(p)}\n${[p.sqm && p.sqm + ' sqm', priceEn(p.price)].filter(Boolean).join(' · ')}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`
+      : `${n}${p.title}\n${[p.hood, p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', money(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · בבלעדיות KINGS' : ''}${p.onSite ? '\n' + SITE + p.id : ''}`;
+    return en ? `${n}${factsEn(p)}\n${[p.sqm && p.sqm + ' sqm', priceEn(p.price)].filter(Boolean).join(' · ')}`
+      : `${n}${[p.type || 'דירה', p.rooms && p.rooms + ' חדרים', p.hood && 'ב' + p.hood].filter(Boolean).join(' ')}\n${[p.sqm && p.sqm + ' מ״ר', money(p.price)].filter(Boolean).join(' · ')}`; };
+  const hi = en ? (c?.name && !hasHeb(c.name) ? `Hello ${firstName(c.name)},` : 'Hello,') : (c?.name ? `שלום ${firstName(c.name)},` : 'שלום,');
+  const lead = en ? (items.length > 1 ? 'I have put together a few properties that may suit you:' : 'I have a property that may suit you:') : (items.length > 1 ? 'ריכזתי עבורך כמה נכסים שיכולים להתאים:' : 'יש לי נכס שיכול להתאים לך:');
+  return `${hi}\n${lead}\n\n${items.map(line).join('\n\n')}\n\n${en ? 'I would be happy to arrange a viewing.' : 'אשמח לתאם ביקור.'}\n${signOff(lang)}`;
+}
+function readySheet(cid, taskId) {
+  const c = clients[cid]; const items = readyFor(c); if (!items.length) return toast('אין כרגע נכסים מוכנים ללקוח הזה');
+  const srcs = [...new Set(items.filter(x => x.k === 'm').map(x => x.p.src))];
+  sheet(`<div class="sh"><h2>שליחה ל${esc(c.name)} · ${items.length} נכסים</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  <div class="list" style="margin-bottom:12px">${items.map(x => `<div class="mrow"><input type="checkbox" class="mchk" data-rpick="${esc(x.p.id)}" checked aria-label="לכלול"><div class="grow"><b>${money(x.p.price)}</b> <span class="ttl">${esc(x.p.title)}</span><div class="meta">${x.k === 'o' ? 'KINGS · ' + esc(ag(x.p.owner)?.name || '') : esc(x.p.src)} · ${x.s}%${x.fresh ? ' · <span class="b b-new">חדש</span>' : ''}</div></div>${x.k === 'm' ? `<a class="btn sm" href="${esc(x.p.url)}" target="_blank" rel="noopener">למודעה</a>` : ''}</div>`).join('')}</div>
+  ${srcs.length ? `<p class="note">נכסים מהשוק משווקים על ידי ${srcs.map(esc).join(', ')} – כדאי לתאם שיתוף פעולה לפני ביקור. ההודעה כוללת רק עובדות, בלי שם המשרד.</p>` : ''}
+  <div class="form"><input type="hidden" id="cliSel" value="${esc(cid)}"><label class="full">טלפון הלקוח<input id="cliPhone" type="tel" dir="ltr" value="${esc(c.phone || '')}"></label>
+  <div class="full">${langBar('he')}<label>ההודעה (אפשר לערוך)<textarea id="msg" dir="rtl" style="min-height:240px">${esc(mixedMsg(items, c))}</textarea></label></div></div>
+  <p class="note">אחרי השליחה הנכסים יסומנו כנשלחו ללקוח, הקשר יתועד, ומשימת "שליחת נכסים" הפתוחה תיסגר.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${navigator.share ? `<button class="btn wa" data-a="shareImgs">${ic('cam')}שיתוף עם תמונות</button>` : ''}<button class="btn ${navigator.share ? '' : 'wa'}" data-a="openWa">${ic('wa')}פתיחה בוואטסאפ</button><button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
+  const s = $('#sheet'); s.dataset.kind = 'mixed'; s.dataset.ids = items.map(x => x.p.id).join(','); s.dataset.lang = 'he'; s.dataset.cid = cid; if (taskId) s.dataset.tid = taskId;
+}
+async function afterSendSafe() { const s = $('#sheet'); if (s.dataset.sentDone) return; try { await afterSend(); const tk = TASKS.find(x => x.id === +s.dataset.tid); if (tk && tk.status === 'open') await closeTasks([tk.id]); s.dataset.sentDone = '1'; if ($('#sheet').dataset.cid || $('#cliSel')?.value) toast('נרשם בכרטיס הלקוח'); } catch (e) { fail(e, 'השליחה לא נרשמה'); } }
+const mixedItems = () => { const s = $('#sheet'); const c = clients[s.dataset.cid]; const keep = new Set([...s.querySelectorAll('[data-rpick]')].filter(x => x.checked).map(x => x.dataset.rpick)); return readyFor(c).filter(x => keep.has(x.p.id)); };
+// After any send with a known client: mark items sent, log the contact, close open "send" tasks for that client.
+async function afterSend() {
+  const s = $('#sheet'); const cid = s.dataset.kind === 'mixed' ? s.dataset.cid : $('#cliSel')?.value; if (!cid || !clients[cid]) return;
+  const ids = s.dataset.kind === 'mixed' ? mixedItems().map(x => x.p.id) : s.dataset.ids.split(',').filter(Boolean);
+  await markSent(cid, ids); await logActivity(cid, 'sent', '', ids);
+  const t = todayISO(); await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open' && x.action === 'send' && x.due <= addDays(t, 3)).map(x => x.id));
+}
+function activityBox(cid) {
+  const acts = ACTS.filter(a => a.client_id === cid).slice(0, 12); const open = TASKS.filter(t => t.client_id === cid && t.status === 'open').sort((a, b) => a.due.localeCompare(b.due));
+  return `<div class="box"><h3>מעקב וקשר</h3>
+   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-log="call" data-lc="${esc(cid)}">${ic('phone')}דיברנו בטלפון</button><button class="btn sm" data-log="whatsapp" data-lc="${esc(cid)}">${ic('wa')}שלחתי הודעה</button><button class="btn sm" data-log="viewing" data-lc="${esc(cid)}">היה ביקור בנכס</button><button class="btn sm" data-log="note" data-lc="${esc(cid)}">${ic('edit')}הערה</button></div>
+   ${open.length ? `<div class="meta" style="margin-bottom:6px"><b>משימות פתוחות:</b> ${open.map(t => `${esc(t.title)} (${dmy(t.due)})`).join(' · ')}</div><button class="btn sm" data-stopplan="${esc(cid)}">הלקוח ענה – לעצור את התוכנית</button>` : `<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="meta">אין תוכנית פעילה.</span><button class="btn sm" data-plan="new" data-pc="${esc(cid)}">תוכנית "לקוח חדש"</button><button class="btn sm" data-plan="revive" data-pc="${esc(cid)}">תוכנית "חידוש קשר"</button></div>`}
+   ${acts.length ? `<div style="margin-top:10px">${acts.map(a => `<div class="meta">• ${dmy(a.created_at)} · ${esc(ACT_LABEL[a.kind] || a.kind)}${a.items?.length ? ` (${a.items.length} נכסים)` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>`).join('')}</div>` : '<p class="note" style="margin-bottom:0">עוד לא תועד קשר עם הלקוח.</p>'}</div>`;
+}
+function logSheet(cid, kind) {
+  const c = clients[cid];
+  sheet(`<div class="sh"><h2>${esc(ACT_LABEL[kind])} · ${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <form id="logform" class="form">${kind === 'viewing' ? `<label class="full">באיזה נכס?<select name="prop"><option value="">נכס מחוץ למשרד / לא ברשימה</option>${officeOpen().map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></label>` : ''}
+   <label class="full">${kind === 'note' ? 'הערה' : 'מה עלה? (לא חובה)'}<textarea name="note" ${kind === 'note' ? 'required' : ''}></textarea></label>
+   ${kind === 'viewing' ? '<p class="note full" style="margin:0">ייפתחו משימות: מחר – לשאול איך היה, ביום 3 – נכסים דומים, ביום 14 – שיחת החלטה.</p>' : ''}
+   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
+  const s = $('#sheet'); s.dataset.lc = cid; s.dataset.lk = kind;
+}
+
+async function taskDo(kind, tid) {
+  const t = TASKS.find(x => x.id === tid); if (!t) return; const c = clients[t.client_id];
+  if (kind === 'wa') {
+    const st = PLANS[t.plan]?.steps[t.step]; const pr = props[t.property_id];
+    const text = fillTpl(st?.tpl || 'שלום {first},', c, { prop: pr ? 'נכס ב' + (pr.hood || '') : '' });
+    window.open(c?.phone ? wa(c.phone, text) : 'https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    await closeTasks([tid]); await logActivity(c.id, 'whatsapp', t.title); toast('נשלח ונרשם'); render(); return;
+  }
+  if (kind === 'send') return readySheet(c.id, tid);
+  if (kind === 'talked') { await closeTasks([tid]); await logActivity(c.id, 'call', t.title); toast('נרשם'); return render(); }
+  if (kind === 'done') { await closeTasks([tid]); return render(); }
+  if (kind === 'skip') { await closeTasks([tid], 'skipped'); return render(); }
+  if (kind === 'later') { const due = addDays(todayISO(), 1); const { error } = await sb.from('crm_tasks').update({ due }).eq('id', tid); if (error) throw error; t.due = due; toast('נדחה למחר'); return render(); }
+}
 /* ---------- shell ---------- */
 function rebuildMsg() {
   const s = $('#sheet'), c = clients[$('#cliSel')?.value], ids = s.dataset.ids.split(','), l = s.dataset.lang || 'he';
-  const m = $('#msg'); m.value = s.dataset.kind === 'market' ? marketMsg(ids.map(id => MKT.find(x => x.id === id)).filter(Boolean), c, l) : msgFor(ids, c, l); m.dir = l === 'en' ? 'ltr' : 'rtl';
+  const m = $('#msg'); m.value = s.dataset.kind === 'mixed' ? mixedMsg(mixedItems(), clients[s.dataset.cid], l) : s.dataset.kind === 'market' ? marketMsg(ids.map(id => MKT.find(x => x.id === id)).filter(Boolean), c, l) : msgFor(ids, c, l); m.dir = l === 'en' ? 'ltr' : 'rtl';
   s.querySelectorAll('[data-mlang]').forEach(b => b.classList.toggle('on', b.dataset.mlang === l));
 }
 function sheet(html) { $('#sheet').innerHTML = html; $('#ov').classList.add('on'); document.body.style.overflow = 'hidden'; $('#sheet').scrollTop = 0; }
@@ -467,11 +677,12 @@ function closeSheet() { if (!me) return; $('#ov').classList.remove('on'); docume
 function render() {
   if (!me) return;
   const n = INBOX.length;
-  const tabs = [['props', 'נכסים'], ['clients', 'לקוחות'], ['market', 'שוק'], ['recruit', 'גיוס'], ['inbox', 'נכנסים' + (n ? `<i>${n}</i>` : '')]];
+  const dn = dueTasks(me).length;
+  const tabs = [['today', 'היום' + (dn ? `<i>${dn}</i>` : '')], ['props', 'נכסים'], ['clients', 'לקוחות'], ['market', 'שוק'], ['recruit', 'גיוס'], ['inbox', 'נכנסים' + (n ? `<i>${n}</i>` : '')]];
   if (isAdmin()) tabs.push(['team', 'צוות']);
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
-  $('#app').innerHTML = { props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam }[tab]();
+  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam }[tab]();
   $('#fab').style.display = tab === 'props' ? '' : 'none'; selbar();
 }
 function selbar() {
@@ -491,7 +702,7 @@ async function boot() {
   if (!session) return loginSheet();
   const { data: prof, error } = await sb.from('crm_profiles').select('*').order('full_name');
   if (error) return loginSheet('שגיאה בטעינה: ' + error.message);
-  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, phone: p.phone, admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
+  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
   meRow = A.find(a => a.uid === session.user.id);
   if (!meRow) { await sb.auth.signOut(); return loginSheet('החשבון לא מקושר לסוכן פעיל. פנו למנהל.'); }
   me = meRow.id; localStorage.setItem('kcrm-last', me);
@@ -521,6 +732,17 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-editcli]'))) { clientSheet(t.dataset.editcli); return; }
     if ((t = q('[data-signadd]'))) { const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9))); const s = SIGN.filter(x => !phones.has(String(x.client_phone || '').replace(/\D/g, '').slice(-9)))[+t.dataset.signadd]; clientSheet(null, { name: s.client_name, phone: s.client_phone, budget: s.prop_price || '', notes: `מאפליקציית ההחתמות (${dmy(s.created_at)}): ${s.type_name || ''}${s.addr ? ' – ' + s.addr : ''}`, source: 'החתמות' }); return; }
     if ((t = q('[data-invite]'))) { await invite(t.dataset.invite); return; }
+    if ((t = q('[data-tdo]'))) { await taskDo(t.dataset.tdo, +t.dataset.tid); return; }
+    if ((t = q('[data-rsend]'))) { readySheet(t.dataset.rsend); return; }
+    if ((t = q('[data-rdismiss]'))) { const c = clients[t.dataset.rdismiss]; await markSent(c.id, readyFor(c).map(x => x.p.id), 'dismissed'); render(); toast('הוסר מההתאמות של ' + c.name); return; }
+    if ((t = q('[data-rpick]'))) { rebuildMsg(); return; }
+    if ((t = q('[data-revive]'))) { const c = clients[t.dataset.revive]; await startPlan(c.id, 'revive'); const first = TASKS.find(x => x.client_id === c.id && x.plan === 'revive' && x.step === 0 && x.status === 'open'); await taskDo('wa', first.id); return; }
+    if ((t = q('[data-log]'))) { e.preventDefault(); const cid = t.dataset.lc; if (t.dataset.log === 'call' && q('#app')) { await logActivity(cid, 'call'); render(); toast('נרשם: ' + clients[cid].name); } else logSheet(cid, t.dataset.log); return; }
+    if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
+    if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
+    if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-nudge]'))) { const a2 = ag(t.dataset.nudge); const [d, r] = t.dataset.n.split('|'); window.open(wa(a2.phone, `היי ${firstName(a2.name)}, מחכים לך ב-CRM: ${d} משימות להיום ו-${r} לקוחות עם נכסים מוכנים לשליחה.\nhttps://crm.kings-jerusalem.com`), '_blank', 'noopener'); return; }
+    if ((t = q('a[href="#"][data-cli]'))) { e.preventDefault(); clientDetail(t.dataset.cli); return; }
     if (q('a[href]') && !q('[data-a]')) return;
     if ((t = q('[data-cli]'))) { clientDetail(t.dataset.cli); return; }
     if (e.target === $('#ov')) { closeSheet(); return; }
@@ -542,14 +764,15 @@ document.addEventListener('click', async e => {
     if (a === 'reload') { closeSheet(); await loadAll(); render(); toast('עודכן'); }
     if (a === 'logout') { await sb.auth.signOut(); me = ''; location.reload(); }
     if (a === 'autofill') { const o = parseListing($('#pasteTxt').value); const f = $('#pform'); for (const [k, v] of Object.entries(o)) { const x = f.elements[k]; if (!x || x instanceof RadioNodeList) continue; if (x.type === 'checkbox') x.checked = !!v; else x.value = v; } if (!f.elements.desc.value) f.elements.desc.value = $('#pasteTxt').value; toast(Object.keys(o).length ? 'מולאו ' + Object.keys(o).length + ' שדות – כדאי לבדוק' : 'לא זוהו פרטים'); }
-    if (a === 'openWa') { const ph = $('#cliPhone')?.value || ''; const link = ph ? wa(ph, $('#msg').value) : 'https://wa.me/?text=' + encodeURIComponent($('#msg').value); window.open(link, '_blank', 'noopener'); }
-    if (a === 'shareImgs') await shareWithImages();
-    if (a === 'copyMsg') navigator.clipboard?.writeText($('#msg').value).then(() => toast('ההודעה הועתקה')).catch(() => toast('ההעתקה נחסמה'));
+    if (a === 'openWa') { const ph = $('#cliPhone')?.value || ''; const link = ph ? wa(ph, $('#msg').value) : 'https://wa.me/?text=' + encodeURIComponent($('#msg').value); window.open(link, '_blank', 'noopener'); await afterSendSafe(); }
+    if (a === 'shareImgs') { await shareWithImages(); await afterSendSafe(); }
+    if (a === 'copyMsg') { navigator.clipboard?.writeText($('#msg').value).then(() => toast('ההודעה הועתקה')).catch(() => toast('ההעתקה נחסמה')); await afterSendSafe(); }
   } catch (err) { fail(err); }
 });
 document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
+    if (t.id === 'tvas') { TV.as = t.value; render(); }
     if (t.id === 'msort') { MF.sort = t.value; MF.shown = 60; render(); }
     if (t.id === 'hoodSel') { F.hood = t.value; render(); } if (t.id === 'sortSel') { F.sort = t.value; render(); }
     if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
@@ -570,6 +793,12 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, s = $('#sheet'); const btn = f.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
+    if (f.id === 'logform') {
+      const cid = s.dataset.lc, kind = s.dataset.lk, prop = f.elements.prop?.value || null, note = f.elements.note.value.trim();
+      await logActivity(cid, kind, note, [], prop);
+      if (kind === 'viewing') await startPlan(cid, 'viewing', { propId: prop });
+      clientDetail(cid); render(); toast(kind === 'viewing' ? 'נרשם, ותוכנית "אחרי ביקור" הופעלה' : 'נרשם'); return;
+    }
     if (f.id === 'mfform') {
       const fd = new FormData(f); const num = v => String(v || '').replace(/[^\d.]/g, '');
       Object.assign(MF, { hoods: fd.getAll('hoods'), types: fd.getAll('types'), srcs: fd.getAll('srcs'), rMin: num(fd.get('rMin')), rMax: num(fd.get('rMax')), pMin: num(fd.get('pMin')), pMax: num(fd.get('pMax')), sMin: num(fd.get('sMin')), sMax: num(fd.get('sMax')), ppmMax: num(fd.get('ppmMax')), age: fd.get('age') || '', drop: !!f.elements.drop.checked, shown: 60 });
@@ -613,7 +842,8 @@ document.addEventListener('submit', async e => {
       const fd = new FormData(f); const d = Object.fromEntries(fd); const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
       const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
       const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
-      clients[id] = fromCli(data); closeSheet(); render(); toast('הלקוח נשמר'); return;
+      clients[id] = fromCli(data); if (!old && f.elements.plan?.checked) { try { await startPlan(id, 'new'); } catch (e) { fail(e, 'התוכנית לא נפתחה'); } }
+      closeSheet(); render(); toast(old ? 'הלקוח נשמר' : (f.elements.plan?.checked ? 'הלקוח נוסף, והמשימה הראשונה מחכה בלשונית "היום"' : 'הלקוח נוסף')); return;
     }
   } catch (err) { fail(err, 'השמירה נכשלה'); } finally { if (btn) btn.disabled = false; }
 });
