@@ -14,7 +14,7 @@ const COLORS = ['#0a1c33','#7a5d17','#14532d','#6b2737','#1e3a8a','#5b3a8a','#0f
 
 let A = [], props = {}, clients = {}, SIGN = [], MKT = [], INBOX = [], me = '', meRow = null, tab = 'today', loadedAt = 0;
 const sel = new Set(), msel = new Set();
-const F = { q: '', view: 'all', hood: '', sort: 'new' };
+const F = { q: '', view: 'all', hood: '', sort: 'new', site: '' };
 const MF0 = { q: '', hoods: [], srcs: [], types: [], rMin: '', rMax: '', pMin: '', pMax: '', sMin: '', sMax: '', ppmMax: '', age: '', drop: false, shown: 60, sort: 'new' };
 const MF = JSON.parse(JSON.stringify(MF0));
 const mfCount = () => ['hoods', 'srcs', 'types'].reduce((n, k) => n + (MF[k].length ? 1 : 0), 0) + [['rMin', 'rMax'], ['pMin', 'pMax'], ['sMin', 'sMax'], ['ppmMax'], ['age']].filter(g => g.some(k => MF[k] !== '')).length + (MF.drop ? 1 : 0);
@@ -91,7 +91,7 @@ async function savePriv(id, priv) {
 /* ---------- property cards ---------- */
 function filtered() {
   const q = F.q.trim();
-  const r = all().filter(p => (F.view !== 'mine' || p.owner === me || (p.co || []).includes(me)) && (F.view !== 'excl' || p.exclusive) && (F.view !== 'site' || p.onSite) && (F.view !== 'nosite' || !p.onSite) && (!F.hood || p.hood === F.hood)
+  const r = all().filter(p => (F.view !== 'mine' || p.owner === me || (p.co || []).includes(me)) && (F.view !== 'excl' || p.exclusive) && (F.site !== 'on' || p.onSite) && (F.site !== 'off' || !p.onSite) && (!F.hood || p.hood === F.hood)
     && (!q || [p.title, p.hood, p.address, p.desc, ag(p.owner)?.name].join(' ').includes(q)));
   const s = { new: (a, b) => (b.created || '').localeCompare(a.created || ''), low: (a, b) => (a.price || 9e9) - (b.price || 9e9), high: (a, b) => (b.price || 0) - (a.price || 0) }[F.sort];
   return r.sort(s);
@@ -106,14 +106,24 @@ function card(p) {
    <div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div>
    <div class="own">${av(p.owner)}<span>${esc(o ? o.name : 'לא משויך')}</span>${(p.co || []).length ? `<small>${p.co.length > 1 ? '+' + p.co.length + ' שותפים' : '+ שותף'}</small>` : ''}</div></div></article>`;
 }
+const pfCount = () => (F.site ? 1 : 0) + (F.hood ? 1 : 0) + (F.sort !== 'new' ? 1 : 0);
 function viewProps() {
-  const r = filtered(); const hs = [...new Set(all().map(p => p.hood).filter(Boolean))].sort();
-  return `<div class="tools"><label class="search">${ic('search')}<input id="q" type="search" placeholder="חיפוש: רחוב, שכונה, סוכן…" value="${esc(F.q)}"></label>
-   ${[['all', 'הכל'], ['mine', 'שלי'], ['excl', 'בלעדיות'], ['site', 'באתר'], ['nosite', 'לא באתר']].map(([v, l]) => `<button class="chip ${F.view === v ? 'on' : ''}" data-view="${v}">${l}</button>`).join('')}
-   <select class="sel" id="hoodSel" aria-label="שכונה"><option value="">כל השכונות</option>${hs.map(h => `<option ${F.hood === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
-   <select class="sel" id="sortSel" aria-label="מיון"><option value="new">חדשים קודם</option><option value="low" ${F.sort === 'low' ? 'selected' : ''}>מחיר ↑</option><option value="high" ${F.sort === 'high' ? 'selected' : ''}>מחיר ↓</option></select><button class="btn pri sm" data-a="add">${ic('plus')}נכס חדש</button></div>
-  <p class="count">${r.length} נכסים בתצוגה · לחיצה על ☐ לבחירה ושליחה ללקוח</p>
+  const r = filtered();
+  return `${INBOX.length ? `<button class="strip gold" data-tab="inbox"><span><b>${INBOX.length}</b> ${INBOX.length === 1 ? 'נכס חדש מוואטסאפ מחכה' : 'נכסים חדשים מוואטסאפ מחכים'} לאישור</span><span>›</span></button>` : ''}
+  <div class="tools"><label class="search">${ic('search')}<input id="q" type="search" placeholder="חיפוש: רחוב, שכונה, סוכן…" value="${esc(F.q)}"></label>
+   <button class="btn fbtn ${pfCount() ? 'pri' : ''}" data-a="pfilter" aria-label="סינון ומיון">${ic('filter')}<span>סינון${pfCount() ? ` (${pfCount()})` : ''}</span></button></div>
+  <div class="seg">${[['all', 'הכל'], ['mine', 'שלי'], ['excl', 'בלעדיות']].map(([v, l]) => `<button class="${F.view === v ? 'on' : ''}" data-view="${v}">${l}</button>`).join('')}</div>
+  <p class="count">${r.length} נכסים${pfCount() ? ` · <button class="lnk" data-a="pclear">ניקוי סינון</button>` : ''}</p>
   ${r.length ? `<div class="grid">${r.map(card).join('')}</div>` : '<div class="empty">אין נכסים בסינון הזה.</div>'}`;
+}
+function propFilterSheet() {
+  const hs = [...new Set(all().map(p => p.hood).filter(Boolean))].sort();
+  const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+  sheet(`<div class="sh"><h2>סינון ומיון</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  <form id="pfform" class="form"><label>שכונה<select name="hood"><option value="">כל השכונות</option>${hs.map(h => opt(esc(h), esc(h), F.hood)).join('')}</select></label>
+  <label>באתר<select name="site">${opt('', 'הכל', F.site)}${opt('on', 'מוצגים באתר', F.site)}${opt('off', 'לא באתר', F.site)}</select></label>
+  <label class="full">מיון<select name="sort">${opt('new', 'חדשים קודם', F.sort)}${opt('low', 'מחיר – מהזול', F.sort)}${opt('high', 'מחיר – מהיקר', F.sort)}</select></label>
+  <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">הצגה</button><button class="btn" type="button" data-a="pclear">ניקוי</button></div></form></div>`);
 }
 
 /* ---------- property detail ---------- */
@@ -247,9 +257,8 @@ function clientDetail(id) {
   ${activityBox(c.id)}
   <div class="box"><h3>מנכסי המשרד · ${office.length} מתאימים</h3>${office.slice(0, 12).map(([s, p]) => mini(p, s, true)).join('') || '<p class="note">אין כרגע נכס של המשרד שמתאים.</p>'}
    ${office.length ? `<button class="btn wa sm" style="margin-top:10px" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ${Math.min(office.length, 8)} המתאימים ביותר ללקוח</button>` : ''}</div>
-  <div class="box"><h3>מהשוק – משרדים אחרים · ${mk.length} מתאימים</h3><p class="note" style="margin-top:0">לעבודה בשיתוף פעולה מול המשרד המפרסם. סמנו כמה ושלחו בהודעה אחת.</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('') || '<p class="note">אין התאמה בשוק.</p>'}
-   ${mk.length ? `<button class="btn wa sm" style="margin-top:10px" data-a="msendSel" data-cid="${esc(c.id)}">${ic('wa')}שליחת המסומנים מהשוק</button>` : ''}</div>
-  <p class="note">הציון: שכונה 40, תקציב 30, חדרים 20, סוג נכס 10.</p></div>`);
+  ${mk.length ? `<details class="box"><summary><b>מהשוק – משרדים אחרים · ${mk.length} מתאימים</b></summary><p class="note">סמנו כמה ושלחו בהודעה אחת (בתיאום עם המשרד המפרסם).</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('')}
+   <button class="btn wa sm" style="margin-top:10px" data-a="msendSel" data-cid="${esc(c.id)}">${ic('wa')}שליחת המסומנים</button></details>` : ''}</div>`);
   $('#sheet').dataset.cli = id;
 }
 function viewClients() {
@@ -258,15 +267,17 @@ function viewClients() {
   const phones = new Set(mine.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
   const fresh = MKT.filter(m => isNew(m.first, 7));
   const sign = SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)));
-  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn pri" data-a="addClient">${ic('plus')}לקוח חדש</button></div>${isAdmin() ? '<p class="count">כמנהל/ת את/ה רואה את הלקוחות של כל הסוכנים.</p>' : ''}
+  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
+  ${sign.length ? `<details class="strip-d"><summary><span><b>${sign.length}</b> מתעניינים מאפליקציית ההחתמות עוד לא ברשימה</span><span class="chev">›</span></summary><div class="rows">
+   ${sign.slice(0, 60).map((s, i) => `<div class="mrow"><div class="grow"><b>${esc(s.client_name)}</b> <span class="meta">${esc(dmy(s.created_at))}${isAdmin() ? ' · ' + esc(s.agent) : ''}</span><div class="meta">${[s.addr, s.prop_price && money(s.prop_price)].filter(Boolean).map(esc).join(' · ')}</div></div><button class="btn sm" data-signadd="${i}">${ic('plus')}הוספה</button></div>`).join('')}</div></details>` : ''}
+  <p class="count">${cs.length} לקוחות${isAdmin() ? ' · של כל הסוכנים' : ''}</p>
   ${cs.length ? `<div class="list">${cs.map(c => { const m = matches(c); return `<div class="lc" data-cli="${esc(c.id)}"><span class="av" style="background:${avColor(c.id)};width:42px;height:42px">${esc(initials(c.name))}</span><div class="grow">
    <b>${esc(c.name)}</b> <span class="meta">· ${esc(ag(c.agent)?.name || '')}</span>
    <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', (c.hoods || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
    ${c.notes ? `<div class="txt">${esc(c.notes)}</div>` : ''}
-   <div class="acts"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק${(() => { const n = ranked(c, fresh).length; return n ? ` · <b class="b b-new">${n} חדשים השבוע</b>` : ''; })()}</span>${m.length ? `<button class="btn sm wa" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ההתאמות</button>` : ''}<button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button></div></div></div>`; }).join('')}</div>`
+   <div class="meta"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק${(() => { const n = ranked(c, fresh).length; return n ? ` · <b class="b b-new">${n} חדשים השבוע</b>` : ''; })()}</span></div></div></div>`; }).join('')}</div>`
     : '<div class="empty">עוד אין לקוחות. הוסיפו לקוח עם תקציב, שכונות וחדרים, והמערכת תציג נכסים מתאימים מהמשרד ומהשוק.</div>'}
-  ${sign.length ? `<div class="box" style="margin-top:18px"><h3>✍️ מתעניינים מאפליקציית ההחתמות · ${sign.length}</h3><p class="note" style="margin-top:0">לקוחות שחתמו אצלך על הזמנת שירותי תיווך ועוד לא נמצאים ברשימה. לחיצה מוסיפה אותם כלקוח.</p>
-   ${sign.slice(0, 60).map((s, i) => `<div class="mrow"><div class="grow"><b>${esc(s.client_name)}</b> <span class="meta">${esc(dmy(s.created_at))}${isAdmin() ? ' · ' + esc(s.agent) : ''}</span><div class="meta">${[s.addr, s.prop_price && money(s.prop_price)].filter(Boolean).map(esc).join(' · ')}</div></div><button class="btn sm" data-signadd="${i}">${ic('plus')}הוספה</button></div>`).join('')}</div>` : ''}`;
+`;
 }
 function clientSheet(id, pre) {
   const c = id ? clients[id] : { agent: me, deal: 'מכירה', hoods: [], ...(pre || {}) };
@@ -305,12 +316,13 @@ function filterSheet() {
   const chips = (name, list, sel) => `<div style="display:flex;flex-wrap:wrap;gap:6px">${list.map(([v, n]) => `<label class="chip ${sel.includes(v) ? 'on' : ''}" style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" name="${name}" value="${esc(v)}" ${sel.includes(v) ? 'checked' : ''} hidden>${esc(v)} <small style="opacity:.6">${n}</small></label>`).join('')}</div>`;
   const pair = (label, a, b, ph1, ph2, mode = 'numeric') => `<fieldset class="full" style="border:0;padding:0;margin:0"><legend style="font-size:13px;color:var(--mute);margin-bottom:4px">${label}</legend><div style="display:flex;gap:8px;align-items:center"><input name="${a}" inputmode="${mode}" placeholder="${ph1}" value="${esc(MF[a])}" style="flex:1"><span>–</span><input name="${b}" inputmode="${mode}" placeholder="${ph2}" value="${esc(MF[b])}" style="flex:1"></div></fieldset>`;
   const drops = MKT.filter(m => m.prev_price && m.price < m.prev_price).length;
-  sheet(`<div class="sh"><h2>סינון מודעות השוק</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  sheet(`<div class="sh"><h2>סינון ומיון</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <form id="mfform" class="form">
    ${pair('חדרים', 'rMin', 'rMax', 'מ-', 'עד', 'decimal')}
    ${pair('מחיר (₪)', 'pMin', 'pMax', 'מ-', 'עד')}
    ${pair('שטח (מ״ר)', 'sMin', 'sMax', 'מ-', 'עד')}
    <label>מחיר למ״ר עד (₪)<input name="ppmMax" inputmode="numeric" value="${esc(MF.ppmMax)}" placeholder="לדוגמה 45,000"></label>
+   <label class="full">מיון<select name="sort">${[['new', 'חדשים קודם'], ['low', 'מחיר – מהזול'], ['high', 'מחיר – מהיקר'], ['ppm', '₪ למ״ר – מהזול'], ['sqm', 'מ״ר – מהגדול']].map(([v, l]) => `<option value="${v}" ${MF.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
    <label>עלו לאחרונה<select name="age"><option value="">הכל</option><option value="3" ${MF.age === '3' ? 'selected' : ''}>3 ימים</option><option value="7" ${MF.age === '7' ? 'selected' : ''}>שבוע</option><option value="30" ${MF.age === '30' ? 'selected' : ''}>חודש</option></select></label>
    <label class="chk full"><input type="checkbox" name="drop" ${MF.drop ? 'checked' : ''}>רק מודעות שהמחיר שלהן ירד${drops ? ` (${drops})` : ' – יופיעו מהסריקה הבאה'}</label>
    <fieldset class="full" style="border:0;padding:0"><legend style="font-size:13px;color:var(--mute);margin-bottom:6px">שכונות</legend>${chips('hoods', countBy('hood'), MF.hoods)}</fieldset>
@@ -320,15 +332,12 @@ function filterSheet() {
   </form></div>`);
 }
 function viewMarket() {
-  const srcs = [...new Set(MKT.map(m => m.src))].sort();
-  const r = mFiltered();
-  return `<div class="banner"><b>נכסים בשוק – ${MKT.length} מודעות מ-${srcs.length} משרדים</b>פיילוט: ${srcs.map(esc).join(', ')}. כל מודעה נשמרת עם התאריך שבו נראתה לראשונה, כך שאפשר לחפש גם בנכסים שמפורסמים כבר חודשים. סמנו כמה מודעות ושלחו ללקוח בהודעה אחת.</div>
-  <div class="tools"><label class="search">${ic('search')}<input id="mq" type="search" placeholder="רחוב, שכונה, מילה…" value="${esc(MF.q)}"></label>
-   <button class="btn ${mfCount() ? 'pri' : ''}" data-a="mfilter">${ic('search')}סינון${mfCount() ? ` (${mfCount()})` : ''}</button>
-   <select class="sel" id="msort" aria-label="מיון"><option value="new">חדשים קודם</option><option value="low" ${MF.sort === 'low' ? 'selected' : ''}>מחיר ↑</option><option value="high" ${MF.sort === 'high' ? 'selected' : ''}>מחיר ↓</option><option value="ppm" ${MF.sort === 'ppm' ? 'selected' : ''}>₪ למ״ר ↑</option><option value="sqm" ${MF.sort === 'sqm' ? 'selected' : ''}>מ״ר ↓</option></select>
-   ${mfCount() ? '<button class="chip" data-a="mclear">ניקוי סינון ×</button>' : ''}</div>
-  ${mfCount() ? `<p class="count" style="margin-top:-6px">${mfSummary()}</p>` : ''}
-  <p class="count">${r.length} מודעות${msel.size ? ` · ${msel.size} מסומנות` : ''}</p><div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : 'אין תמונה'}</div><div class="grow"><b>${money(m.price)}</b>${isNew(m.first) ? ' <span class="b b-new">חדש</span>' : ''}${m.prev_price && m.price < m.prev_price ? ` <span class="b b-drop">ירד מ-${money(m.prev_price)}</span>` : ''} <span class="meta">${esc(ppm(m.price, m.sqm))}</span><div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.type, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · נראה לראשונה ${esc(dmy(m.first))}</div></div><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
+  const srcs = new Set(MKT.map(m => m.src)).size; const r = mFiltered(); const nd = findDup().length;
+  return `<div class="tools"><label class="search">${ic('search')}<input id="mq" type="search" placeholder="רחוב, שכונה, מילה…" value="${esc(MF.q)}"></label>
+   <button class="btn fbtn ${mfCount() ? 'pri' : ''}" data-a="mfilter" aria-label="סינון ומיון">${ic('filter')}<span>סינון${mfCount() ? ` (${mfCount()})` : ''}</span></button></div>
+  ${mfCount() ? `<p class="count">${mfSummary()} · <button class="lnk" data-a="mclear">ניקוי</button></p>` : ''}
+  <p class="count">${r.length} מודעות מ-${srcs} משרדים${msel.size ? ` · ${msel.size} מסומנות` : ''}${nd ? ` · <button class="lnk" data-tab="recruit">${nd} הזדמנויות גיוס</button>` : ''}</p>
+  <div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ''}</div><div class="grow"><b>${money(m.price)}</b>${isNew(m.first) ? ' <span class="new">חדש</span>' : ''}${m.prev_price && m.price < m.prev_price ? ` <span class="late">ירד מ-${money(m.prev_price)}</span>` : ''}<div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר', ppm(m.price, m.sqm)].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · מ-${esc(dmy(m.first))} · <a href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div></div></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
   ${r.length > MF.shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-a="more">הצגת עוד ${Math.min(60, r.length - MF.shown)}</button></div>` : ''}`;
 }
 function marketMsg(ms, c, lang = 'he') {
@@ -389,7 +398,7 @@ function findSimilar() {
 }
 function viewRecruit() {
   const dup = findDup(); const sim = findSimilar();
-  return `<div class="banner"><b>גיוס נכסים</b>בעלי נכסים שכדאי לפנות אליהם: נכס שמשווק אצל כמה מתווכים במקביל (כלומר אין בלעדיות למשרד אחד), ומוכרים פרטיים שפרסמו לאחרונה.</div>
+  return `${back('market', 'שוק')}<h2 class="vt">גיוס נכסים</h2><p class="note" style="margin:-6px 0 12px">בעלי נכסים שכדאי לפנות אליהם – נכס שמשווק אצל כמה מתווכים במקביל הוא נכס בלי בלעדיות.</p>
   <div class="box"><h3>1. אותה כתובת אצל כמה מתווכים · ${dup.length}</h3><p class="note" style="margin-top:0">השוואה לפי רחוב ומספר בית בין ${new Set(MKT.map(m => m.src)).size} אתרי המשרדים, קבוצת הוואטסאפ ונכסי KINGS. רוב האתרים לא מפרסמים מספר בית, ולכן הרשימה חלקית – ראו גם סעיף 2.</p>
    ${dup.map(([k, v]) => `<div class="mrow"><div class="grow"><b>${esc(k)}</b><div class="meta">${v.map(x => x.p.url ? `<a href="${esc(x.p.url)}" target="_blank" rel="noopener">${esc(x.src)}</a>` : esc(x.src)).join(' · ')}</div></div></div>`).join('') || '<p class="note">אין כרגע התאמה ודאית.</p>'}</div>
   <div class="box"><h3>2. כנראה אותו נכס – אותה שכונה, אותם חדרים, מ״ר ומחיר כמעט זהים · ${sim.length}</h3><p class="note" style="margin-top:0">שתי מודעות ממשרדים שונים עם אותו מספר חדרים, הפרש של עד 3 מ״ר ועד 5% במחיר. כדאי לפתוח את שתיהן ולהשוות תמונות.</p>
@@ -399,7 +408,7 @@ function viewRecruit() {
 
 /* ---------- inbox ---------- */
 function viewInbox() {
-  return `<div class="banner"><b>נכסים נכנסים – זוהו מקבוצת הוואטסאפ</b>המערכת מזהה מודעות נכסים ומחלצת מחיר, שכונה, חדרים ומ״ר. סוכן מחליט בלחיצה אם לייבא ל-CRM.</div>
+  return `${back('props', 'נכסים')}<h2 class="vt">נכנסים מוואטסאפ</h2><p class="note" style="margin:-6px 0 12px">מודעות שזוהו בקבוצה. ייבוא פותח טופס נכס ממולא.</p>
   ${INBOX.length ? `<div class="list">${INBOX.map(x => `<div class="lc"><div class="grow">
    <div class="top"><b>${x.price ? money(x.price) : 'ללא מחיר'}</b> <span class="cls ${x.cls === 'משרד' ? 'o' : ''}">${esc({ 'משרד': 'נכס משרד', 'חיצוני': 'משרד אחר' }[x.cls] || 'לא ברור')}</span>${x.exclusive ? ' <span class="b b-ex">בלעדיות</span>' : ''}</div>
    <div class="meta">${[x.hood, x.rooms && x.rooms + ' חד׳', x.sqm && x.sqm + ' מ״ר', x.address].filter(Boolean).map(esc).join(' · ')}</div>
@@ -414,10 +423,12 @@ async function decideInbox(id, decision, propId) {
 
 /* ---------- team (admins) ---------- */
 function viewTeam() {
-  return `<div class="banner"><b>צוות – כניסה לסוכנים</b>לכל סוכן יוצרים קישור הזמנה חד־פעמי ושולחים לו בוואטסאפ. הוא לוחץ, קובע סיסמה, ומאז נכנס עם השם והסיסמה. הקישור בתוקף לזמן קצר (בערך שעה), אז שולחים אותו כשהסוכן זמין. שכח סיסמה – שולחים קישור חדש.</div>
-  <div class="list">${A.map(a => `<div class="lc"><span class="av" style="background:${avColor(a.id)};width:42px;height:42px">${esc(initials(a.name))}</span><div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${[a.phone, a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'].filter(Boolean).map(esc).join(' · ')}</div></div>
-   ${a.id !== me ? `<button class="btn sm wa" data-invite="${esc(a.id)}">${ic('wa')}${a.activated ? 'קישור חדש' : 'קישור הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div>`;
+  return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${teamTable()}
+  <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
+  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
+   ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${a.activated ? 'קישור חדש' : ic('wa') + 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
 }
+const back = (t, l) => `<button class="lnk backl" data-tab="${t}">‹ ${l}</button>`;
 async function invite(key) {
   const a = ag(key); toast('יוצר קישור…');
   const { data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'invite', key } });
@@ -456,7 +467,7 @@ function pwSheet(first) {
 function meSheet() {
   const a = ag(me);
   sheet(`<div class="sh"><h2>${esc(a?.name || '')}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="pw">החלפת סיסמה</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div></div>`);
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}<button class="btn" data-a="pw">החלפת סיסמה</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div></div>`);
 }
 
 /* ---------- "היום": daily work for each agent ---------- */
@@ -545,20 +556,18 @@ function signNotIn(k) {
 }
 
 function taskRow(t) {
-  const c = clients[t.client_id]; const late = daysSince(t.due + 'T00:00:00') ;
-  const lateTxt = t.due < todayISO() ? `<span class="b b-drop">באיחור ${late} ${late === 1 ? 'יום' : 'ימים'}</span>` : '<span class="b b-new">היום</span>';
-  const act = t.action === 'whatsapp' ? `<button class="btn sm wa" data-tdo="wa" data-tid="${t.id}">${ic('wa')}שליחת הודעה</button>`
-    : t.action === 'send' ? `<button class="btn sm wa" data-tdo="send" data-tid="${t.id}">${ic('wa')}שליחת נכסים (${c ? readyFor(c).length : 0})</button>`
-    : t.action === 'call' ? `${c?.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}חיוג</a>` : ''}<button class="btn sm pri" data-tdo="talked" data-tid="${t.id}">דיברנו</button>` : '';
-  return `<div class="lc task"><div class="grow"><div class="top"><b>${esc(t.title)}</b> ${lateTxt}</div>
-   <div class="meta">${c ? `<a href="#" data-cli="${esc(c.id)}">${esc(c.name)}</a>` : 'לקוח שנמחק'} · ${esc(PLANS[t.plan]?.name || 'משימה')}${t.step != null && PLANS[t.plan] ? ` · שלב ${t.step + 1} מתוך ${PLANS[t.plan].steps.length}` : ''}${isAdmin() && t.agent_key !== me ? ' · ' + esc(ag(t.agent_key)?.name || '') : ''}</div>
-   <div class="acts">${act}${t.action !== 'call' ? `<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button>` : ''}<button class="btn sm" data-tdo="later" data-tid="${t.id}">מחר</button><button class="btn sm" data-tdo="skip" data-tid="${t.id}">דילוג</button></div></div></div>`;
+  const c = clients[t.client_id]; const late = daysSince(t.due + 'T00:00:00');
+  const act = t.action === 'whatsapp' ? `<button class="btn sm wa" data-tdo="wa" data-tid="${t.id}">${ic('wa')}הודעה</button>`
+    : t.action === 'send' ? `<button class="btn sm wa" data-tdo="send" data-tid="${t.id}">${ic('wa')}שליחה</button>`
+    : t.action === 'call' ? `${c?.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}" aria-label="חיוג">${ic('phone')}</a>` : ''}<button class="btn sm pri" data-tdo="talked" data-tid="${t.id}">דיברנו</button>` : `<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button>`;
+  return `<div class="mrow task"><div class="grow"><b>${esc(t.title)}</b>${t.due < todayISO() ? ` <span class="late">באיחור ${late === 1 ? 'יום' : late + ' ימים'}</span>` : ''}
+   <div class="meta">${c ? `<a href="#" data-cli="${esc(c.id)}">${esc(c.name)}</a>` : 'לקוח שנמחק'}${isAdmin() && t.agent_key !== me ? ' · ' + esc(ag(t.agent_key)?.name || '') : ''}</div>
+   <div class="acts">${act}<button class="btn sm q" data-tdo="later" data-tid="${t.id}">מחר</button><button class="btn sm q" data-tdo="skip" data-tid="${t.id}">דילוג</button></div></div></div>`;
 }
-function readyCard(c, items) {
-  return `<div class="lc"><span class="av" style="background:${avColor(c.id)};width:40px;height:40px">${esc(initials(c.name))}</span><div class="grow">
-   <div class="top"><b>${esc(c.name)}</b> <span class="meta">${items.length} מוכנים לשליחה</span></div>
-   ${items.slice(0, 3).map(x => `<div class="meta">• ${money(x.p.price)} · ${esc([x.p.hood, x.p.rooms && x.p.rooms + ' חד׳', x.p.sqm && x.p.sqm + ' מ״ר'].filter(Boolean).join(' · '))} · ${x.k === 'o' ? '<b>KINGS</b>' : esc(x.p.src)}${x.fresh ? ' <span class="b b-new">חדש</span>' : ''} <span class="sc" style="font-size:11px">${x.s}%</span></div>`).join('')}
-   <div class="acts"><button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}הכנת הודעה ושליחה</button><button class="btn sm" data-cli="${esc(c.id)}">כרטיס לקוח</button><button class="btn sm" data-rdismiss="${esc(c.id)}">לא רלוונטי</button></div></div></div>`;
+function readyRow(c, items) {
+  const fresh = items.filter(x => x.fresh).length;
+  return `<div class="mrow" data-cli="${esc(c.id)}"><span class="av" style="background:${avColor(c.id)}">${esc(initials(c.name))}</span><div class="grow"><b>${esc(c.name)}</b>
+   <div class="meta">${items.length} נכסים · התאמה עד ${items[0].s}%${fresh ? ` · <span class="new">${fresh} חדשים</span>` : ''}</div></div><button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}שליחה</button></div>`;
 }
 function teamTable() {
   const wk = Date.now() - 7 * 864e5, t = todayISO();
@@ -568,38 +577,31 @@ function teamTable() {
     const last = acts[0]?.created_at; const ready = cl.filter(c => readyFor(c, 1).length).length;
     return { a, cl: cl.length, due: open.filter(x => x.due <= t).length, late: open.filter(x => x.due < t).length, week, last, ready };
   }).sort((x, y) => x.week - y.week || y.late - x.late);
-  return `<div class="box"><h3>פעילות הצוות – 7 ימים אחרונים</h3><p class="note" style="margin-top:0">מסודר מהפחות פעיל. "לעורר" שולח לסוכן בוואטסאפ את מה שמחכה לו במערכת.</p>
+  return `<section class="sec"><h3>פעילות – 7 ימים אחרונים</h3><p class="note" style="margin:-4px 0 8px">לחיצה על שם מציגה את היום של הסוכן. "לעורר" שולח לו בוואטסאפ מה מחכה לו.</p><div class="rows" style="padding:4px 6px">
    <div style="overflow-x:auto"><table class="tt"><thead><tr><th>סוכן</th><th>לקוחות</th><th>משימות היום</th><th>באיחור</th><th>מוכנים לשליחה</th><th>פעולות השבוע</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>
    ${rows.map(r => `<tr class="${r.week ? '' : 'idle'}"><td><button class="lnk" data-tvas="${r.a.id}">${esc(r.a.name)}</button>${r.a.activated ? '' : ' <small style="color:var(--mute)">(לא הופעל)</small>'}</td><td>${r.cl}</td><td>${r.due}</td><td>${r.late ? `<b style="color:#9b1c1c">${r.late}</b>` : 0}</td><td>${r.ready}</td><td>${r.week}</td><td>${r.last ? dmy(r.last) : '—'}</td><td>${r.a.id !== me && r.a.phone ? `<button class="btn sm wa" data-nudge="${r.a.id}" data-n="${r.due}|${r.ready}">${ic('wa')}לעורר</button>` : ''}</td></tr>`).join('')}
-   </tbody></table></div></div>`;
+   </tbody></table></div></div></section>`;
 }
 function viewToday() {
   const k = agentOf(); const who = ag(k); const due = dueTasks(k);
   const cl = myClients(k); const ready = cl.map(c => [c, readyFor(c)]).filter(([, x]) => x.length).sort((a, b) => b[1].length - a[1].length || b[1][0].s - a[1][0].s);
   const stale = staleClients(k); const sign = signNotIn(k);
   const excl = all().filter(p => p.owner === k && p.exclUntil && daysSince(p.exclUntil) >= -30 && p.status !== 'נמכר').sort((a, b) => String(a.exclUntil).localeCompare(String(b.exclUntil)));
-  const newOffice = officeOpen().filter(p => daysSince(p.created) <= 14);
-  const dup = findDup().slice(0, 3);
   const doneToday = TASKS.filter(t => t.agent_key === k && t.status === 'done' && t.done_at && new Date(t.done_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) === todayISO()).length;
   const hour = +new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jerusalem' });
   const hi = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
-  const quiet = !due.length && !ready.length;
-  return `${isAdmin() ? `<div class="tools"><label class="sel" style="display:flex;gap:6px;align-items:center;padding:0 10px">מציג עבור<select id="tvas" style="border:0;background:transparent;font:inherit;color:inherit"><option value="">אני (${esc(ag(me)?.name || '')})</option>${A.filter(a => a.id !== me).map(a => `<option value="${a.id}" ${TV.as === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>` : ''}
-  <div class="hello"><div><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} משימות בוצעו היום` : ''}</p></div>
-   <div class="kpis"><div><b>${due.length}</b><span>משימות להיום</span></div><div><b>${ready.length}</b><span>לקוחות עם נכסים מוכנים</span></div><div><b>${stale.length}</b><span>מחכים לקשר</span></div></div></div>
-  ${isAdmin() && !TV.as ? teamTable() : ''}
-  <div class="box"><h3>משימות להיום${due.length ? ` · ${due.length}` : ''}</h3>${due.length ? `<div class="list">${due.map(taskRow).join('')}</div>` : `<p class="note" style="margin:0">${cl.length ? 'אין משימות פתוחות להיום. למטה יש לקוחות ונכסים שאפשר לקדם כבר עכשיו.' : 'עוד אין לך לקוחות במערכת – התחל מ"מוכן להפעלה" למטה.'}</p>`}</div>
-  <div class="box"><h3>נכסים מוכנים לשליחה${ready.length ? ` · ${ready.length} לקוחות` : ''}</h3><p class="note" style="margin-top:0">נכסים שמתאימים ב-60% ומעלה ועוד לא נשלחו ללקוח. נכסי המשרד קודם, אחריהם מודעות חדשות מהשוק. אחרי שליחה הם לא יופיעו שוב.</p>
-   ${ready.length ? `<div class="list">${ready.slice(0, 8).map(([c, x]) => readyCard(c, x)).join('')}</div>` : '<p class="note" style="margin:0">אין כרגע התאמות חדשות. ככל שלכרטיסי הלקוחות יש תקציב, שכונות וחדרים – ההתאמות מדויקות יותר.</p>'}</div>
-  <div class="box"><h3>לקוחות שמחכים לקשר${stale.length ? ` · ${stale.length}` : ''}</h3><p class="note" style="margin-top:0">לא היה איתם קשר 14 יום ומעלה, ואין להם משימה פתוחה.</p>
-   ${stale.length ? `<div class="list">${stale.slice(0, 8).map(c => { const d = daysSince(c.lastContact || c.created); return `<div class="mrow"><div class="grow"><b><a href="#" data-cli="${esc(c.id)}">${esc(c.name)}</a></b><div class="meta">${c.lastContact ? `קשר אחרון לפני ${d} ימים` : `נוסף לפני ${d} ימים, עוד לא תועד קשר`}${readyFor(c).length ? ` · ${readyFor(c).length} נכסים מוכנים` : ''}</div></div><button class="btn sm wa" data-revive="${esc(c.id)}">${ic('wa')}חידוש קשר</button><button class="btn sm" data-log="call" data-lc="${esc(c.id)}">דיברנו</button></div>`; }).join('')}</div>` : '<p class="note" style="margin:0">כל הלקוחות בקשר. כל הכבוד.</p>'}</div>
-  <div class="box ${quiet ? 'starter' : ''}"><h3>${quiet ? 'אין הרבה על השולחן? הנה מאיפה להתחיל' : 'מוכן להפעלה'}</h3>
-   ${sign.length ? `<div class="mrow"><div class="grow"><b>${sign.length} מתעניינים מאפליקציית ההחתמות שעוד לא ב-CRM</b><div class="meta">${sign.slice(0, 3).map(s => esc(s.client_name)).join(' · ')}${sign.length > 3 ? '…' : ''} – הוספה פותחת להם תוכנית "לקוח חדש" עם משימות.</div></div><button class="btn sm pri" data-tab="clients">להוספה</button></div>` : ''}
-   ${newOffice.length ? `<div class="mrow"><div class="grow"><b>${newOffice.length} נכסים חדשים של המשרד מהשבועיים האחרונים</b><div class="meta">${newOffice.slice(0, 3).map(p => esc(p.title)).join(' · ')} – בדוק למי מהלקוחות שלך הם מתאימים, או שתף קישור בסטטוס.</div></div><button class="btn sm" data-open="${esc(newOffice[0].id)}">לנכס</button></div>` : ''}
-   ${dup.length ? `<div class="mrow"><div class="grow"><b>הזדמנויות גיוס: ${dup.length} נכסים שמשווקים אצל כמה מתווכים</b><div class="meta">${dup.map(([k2]) => esc(k2)).join(' · ')} – בעל נכס בלי בלעדיות הוא הזדמנות לפנייה.</div></div><button class="btn sm" data-tab="recruit">לגיוס</button></div>` : ''}
-   <div class="mrow"><div class="grow"><b>להכיר את השוק</b><div class="meta">${MKT.filter(m => isNew(m.first, 7)).length} מודעות חדשות השבוע בשוק. כל לקוח שתוסיף עם תקציב ושכונות יקבל מכאן התאמות אוטומטיות.</div></div><button class="btn sm" data-tab="market">לשוק</button></div>
-   <div class="mrow"><div class="grow"><b>להוסיף לקוח</b><div class="meta">כל לקוח חדש נכנס לתוכנית מעקב: הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21.</div></div><button class="btn sm pri" data-a="addClient">${ic('plus')}לקוח חדש</button></div></div>
-  ${excl.length ? `<div class="box"><h3>בלעדיות שמסתיימת</h3>${excl.map(p => `<div class="mrow" data-open="${esc(p.id)}"><div class="grow"><b>${esc(p.title)}</b><div class="meta">${daysSince(p.exclUntil) > 0 ? `הסתיימה לפני ${daysSince(p.exclUntil)} ימים` : `מסתיימת ב-${dmy(p.exclUntil)}`} – זמן לשיחה עם בעל הנכס על הארכה.</div></div></div>`).join('')}</div>` : ''}`;
+  const quiet = !due.length && !ready.length && !stale.length && !excl.length;
+  const sec = (title, n, body, more = '') => `<section class="sec"><h3>${title}${n ? ` <i>${n}</i>` : ''}${more}</h3><div class="rows">${body}</div></section>`;
+  const idle = isAdmin() && !TV.as ? A.filter(a => a.activated && a.id !== me && !ACTS.some(x => x.agent_key === a.id && new Date(x.created_at) > Date.now() - 7 * 864e5)).length : 0;
+  return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
+  <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
+  ${idle ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ${idle} ${idle === 1 ? 'סוכן בלי פעילות' : 'סוכנים בלי פעילות'} השבוע</span><span>›</span></button>` : ''}
+  ${due.length ? sec('משימות להיום', due.length, due.map(taskRow).join('')) : ''}
+  ${ready.length ? sec('נכסים מוכנים לשליחה', ready.length, ready.slice(0, 5).map(([c, x]) => readyRow(c, x)).join(''), ready.length > 5 ? '<button class="lnk more" data-tab="clients">כל הלקוחות</button>' : '') : ''}
+  ${stale.length ? sec('מחכים לקשר', stale.length, stale.slice(0, 5).map(c => { const d = daysSince(c.lastContact || c.created); return `<div class="mrow" data-cli="${esc(c.id)}"><div class="grow"><b>${esc(c.name)}</b><div class="meta">${c.lastContact ? `קשר אחרון לפני ${d} ימים` : `נוסף לפני ${d} ימים`}</div></div><button class="btn sm q" data-log="call" data-lc="${esc(c.id)}">דיברנו</button><button class="btn sm wa" data-revive="${esc(c.id)}">${ic('wa')}חידוש קשר</button></div>`; }).join('')) : ''}
+  ${excl.length ? sec('בלעדיות שמסתיימת', excl.length, excl.map(p => `<div class="mrow" data-open="${esc(p.id)}"><div class="grow"><b>${esc(p.title)}</b><div class="meta">${daysSince(p.exclUntil) > 0 ? `הסתיימה לפני ${daysSince(p.exclUntil)} ימים` : `מסתיימת ב-${dmy(p.exclUntil)}`} · לשיחת הארכה</div></div><span class="chev">›</span></div>`).join('')) : ''}
+  ${quiet ? `<div class="empty" style="text-align:start"><b style="color:var(--ink)">הכל מטופל ✓</b><br>${cl.length ? 'אין משימות או לקוחות שמחכים. זה זמן טוב להוסיף לקוח או לעבור על השוק.' : 'עוד אין לך לקוחות. כל לקוח חדש מקבל תוכנית מעקב ומשימות אוטומטיות.'}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn sm pri" data-a="addClient">${ic('plus')}לקוח חדש</button><button class="btn sm" data-tab="market">לשוק</button></div></div>` : ''}
+  ${sign.length && k === me ? `<button class="strip" data-tab="clients"><span><b>${sign.length}</b> מתעניינים מאפליקציית ההחתמות עוד לא ב-CRM</span><span>›</span></button>` : ''}`;
 }
 
 // Combined message: office listings (with site link) and market listings (facts only) in one numbered list.
@@ -623,7 +625,7 @@ function readySheet(cid, taskId) {
   <div class="form"><input type="hidden" id="cliSel" value="${esc(cid)}"><label class="full">טלפון הלקוח<input id="cliPhone" type="tel" dir="ltr" value="${esc(c.phone || '')}"></label>
   <div class="full">${langBar('he')}<label>ההודעה (אפשר לערוך)<textarea id="msg" dir="rtl" style="min-height:240px">${esc(mixedMsg(items, c))}</textarea></label></div></div>
   <p class="note">אחרי השליחה הנכסים יסומנו כנשלחו ללקוח, הקשר יתועד, ומשימת "שליחת נכסים" הפתוחה תיסגר.</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${navigator.share ? `<button class="btn wa" data-a="shareImgs">${ic('cam')}שיתוף עם תמונות</button>` : ''}<button class="btn ${navigator.share ? '' : 'wa'}" data-a="openWa">${ic('wa')}פתיחה בוואטסאפ</button><button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${navigator.share ? `<button class="btn wa" data-a="shareImgs">${ic('cam')}שיתוף עם תמונות</button>` : ''}<button class="btn ${navigator.share ? '' : 'wa'}" data-a="openWa">${ic('wa')}פתיחה בוואטסאפ</button><button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button><button class="btn q" data-rdismiss="${esc(cid)}">לא רלוונטי ללקוח</button></div></div>`);
   const s = $('#sheet'); s.dataset.kind = 'mixed'; s.dataset.ids = items.map(x => x.p.id).join(','); s.dataset.lang = 'he'; s.dataset.cid = cid; if (taskId) s.dataset.tid = taskId;
 }
 async function afterSendSafe() { const s = $('#sheet'); if (s.dataset.sentDone) return; try { await afterSend(); const tk = TASKS.find(x => x.id === +s.dataset.tid); if (tk && tk.status === 'open') await closeTasks([tk.id]); s.dataset.sentDone = '1'; if ($('#sheet').dataset.cid || $('#cliSel')?.value) toast('נרשם בכרטיס הלקוח'); } catch (e) { fail(e, 'השליחה לא נרשמה'); } }
@@ -678,11 +680,12 @@ function render() {
   if (!me) return;
   const n = INBOX.length;
   const dn = dueTasks(me).length;
-  const tabs = [['today', 'היום' + (dn ? `<i>${dn}</i>` : '')], ['props', 'נכסים'], ['clients', 'לקוחות'], ['market', 'שוק'], ['recruit', 'גיוס'], ['inbox', 'נכנסים' + (n ? `<i>${n}</i>` : '')]];
-  if (isAdmin()) tabs.push(['team', 'צוות']);
-  $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
+  const tabs = [['today', 'היום' + (dn ? `<i>${dn}</i>` : '')], ['props', 'נכסים' + (n ? `<i>${n}</i>` : '')], ['clients', 'לקוחות'], ['market', 'שוק']];
+  const on = { inbox: 'props', recruit: 'market', team: 'today' }[tab] || tab;
+  $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${on === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
   $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam }[tab]();
+  $('#app').classList.toggle('slim', tab !== 'props');
   $('#fab').style.display = tab === 'props' ? '' : 'none'; selbar();
 }
 function selbar() {
@@ -717,7 +720,7 @@ document.addEventListener('click', async e => {
   const q = s => e.target.closest(s); let t;
   try {
     if ((t = q('[data-pick]'))) { e.stopPropagation(); const id = t.dataset.pick; sel.has(id) ? sel.delete(id) : sel.add(id); const c = t.closest('.card'); c.classList.toggle('picked', sel.has(id)); t.innerHTML = sel.has(id) ? ic('check') : ''; t.setAttribute('aria-pressed', sel.has(id)); selbar(); return; }
-    if ((t = q('[data-mpick]'))) { e.stopPropagation(); const id = t.dataset.mpick; t.checked ? msel.add(id) : msel.delete(id); t.closest('.lc')?.classList.toggle('picked', t.checked); const c = $('.count'); if (c && tab === 'market') c.textContent = `${mFiltered().length} מודעות${msel.size ? ` · ${msel.size} מסומנות` : ''}`; selbar(); return; }
+    if ((t = q('[data-mpick]'))) { e.stopPropagation(); const id = t.dataset.mpick; t.checked ? msel.add(id) : msel.delete(id); t.closest('.lc')?.classList.toggle('picked', t.checked); const c = $('.count'); selbar(); return; }
     if ((t = q('[data-munpick]'))) { msel.delete(t.dataset.munpick); const l = $('#sheet').dataset.lang; const ids = $('#sheet').dataset.ids.split(',').filter(x => x !== t.dataset.munpick); if (ids.length) { marketSendSheet(ids, $('#cliSel')?.value); if (l === 'en') { $('#sheet').dataset.lang = 'en'; rebuildMsg(); } } else { closeSheet(); render(); } selbar(); return; }
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
@@ -734,13 +737,13 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-invite]'))) { await invite(t.dataset.invite); return; }
     if ((t = q('[data-tdo]'))) { await taskDo(t.dataset.tdo, +t.dataset.tid); return; }
     if ((t = q('[data-rsend]'))) { readySheet(t.dataset.rsend); return; }
-    if ((t = q('[data-rdismiss]'))) { const c = clients[t.dataset.rdismiss]; await markSent(c.id, readyFor(c).map(x => x.p.id), 'dismissed'); render(); toast('הוסר מההתאמות של ' + c.name); return; }
+    if ((t = q('[data-rdismiss]'))) { const c = clients[t.dataset.rdismiss]; await markSent(c.id, readyFor(c).map(x => x.p.id), 'dismissed'); closeSheet(); render(); toast('הוסר מההתאמות של ' + c.name); return; }
     if ((t = q('[data-rpick]'))) { rebuildMsg(); return; }
     if ((t = q('[data-revive]'))) { const c = clients[t.dataset.revive]; await startPlan(c.id, 'revive'); const first = TASKS.find(x => x.client_id === c.id && x.plan === 'revive' && x.step === 0 && x.status === 'open'); await taskDo('wa', first.id); return; }
     if ((t = q('[data-log]'))) { e.preventDefault(); const cid = t.dataset.lc; if (t.dataset.log === 'call' && q('#app')) { await logActivity(cid, 'call'); render(); toast('נרשם: ' + clients[cid].name); } else logSheet(cid, t.dataset.log); return; }
     if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
-    if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if ((t = q('[data-nudge]'))) { const a2 = ag(t.dataset.nudge); const [d, r] = t.dataset.n.split('|'); window.open(wa(a2.phone, `היי ${firstName(a2.name)}, מחכים לך ב-CRM: ${d} משימות להיום ו-${r} לקוחות עם נכסים מוכנים לשליחה.\nhttps://crm.kings-jerusalem.com`), '_blank', 'noopener'); return; }
     if ((t = q('a[href="#"][data-cli]'))) { e.preventDefault(); clientDetail(t.dataset.cli); return; }
     if (q('a[href]') && !q('[data-a]')) return;
@@ -750,6 +753,7 @@ document.addEventListener('click', async e => {
     if (a === 'boot') { e.preventDefault(); bootSheet(); }
     if (a === 'toLogin') loginSheet();
     if (a === 'close') closeSheet();
+    if (a === 'team') { closeSheet(); tab = 'team'; render(); window.scrollTo(0, 0); }
     if (a === 'clearSel') { if (tab === 'market') msel.clear(); else sel.clear(); render(); }
     if (a === 'sendSel') { if (tab === 'market') marketSendSheet([...msel]); else sendSheet([...sel]); }
     if (a === 'msendSel') { const cid = el.dataset.cid; marketSendSheet([...msel], cid); }
@@ -759,7 +763,9 @@ document.addEventListener('click', async e => {
     if (a === 'addClient') clientSheet(null);
     if (a === 'more') { MF.shown += 60; render(); }
     if (a === 'mfilter') filterSheet();
-    if (a === 'mclear') { const keep = { q: MF.q, sort: MF.sort }; Object.assign(MF, JSON.parse(JSON.stringify(MF0)), keep); closeSheet(); render(); }
+    if (a === 'pfilter') propFilterSheet();
+    if (a === 'pclear') { Object.assign(F, { hood: '', sort: 'new', site: '' }); closeSheet(); render(); }
+    if (a === 'mclear') { const keep = { q: MF.q }; Object.assign(MF, JSON.parse(JSON.stringify(MF0)), keep); closeSheet(); render(); }
     if (a === 'pw') pwSheet(false);
     if (a === 'reload') { closeSheet(); await loadAll(); render(); toast('עודכן'); }
     if (a === 'logout') { await sb.auth.signOut(); me = ''; location.reload(); }
@@ -773,9 +779,7 @@ document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
-    if (t.id === 'msort') { MF.sort = t.value; MF.shown = 60; render(); }
-    if (t.id === 'hoodSel') { F.hood = t.value; render(); } if (t.id === 'sortSel') { F.sort = t.value; render(); }
-    if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
+        if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
     if (t.name === 'hoods' || t.name === 'co' || t.name === 'types' || t.name === 'srcs') t.closest('.chip').classList.toggle('on', t.checked);
     const pid = s.dataset.pid; if (!pid) return; const p = { ...props[pid] };
@@ -799,9 +803,10 @@ document.addEventListener('submit', async e => {
       if (kind === 'viewing') await startPlan(cid, 'viewing', { propId: prop });
       clientDetail(cid); render(); toast(kind === 'viewing' ? 'נרשם, ותוכנית "אחרי ביקור" הופעלה' : 'נרשם'); return;
     }
+    if (f.id === 'pfform') { Object.assign(F, { hood: f.elements.hood.value, site: f.elements.site.value, sort: f.elements.sort.value }); closeSheet(); render(); window.scrollTo(0, 0); return; }
     if (f.id === 'mfform') {
       const fd = new FormData(f); const num = v => String(v || '').replace(/[^\d.]/g, '');
-      Object.assign(MF, { hoods: fd.getAll('hoods'), types: fd.getAll('types'), srcs: fd.getAll('srcs'), rMin: num(fd.get('rMin')), rMax: num(fd.get('rMax')), pMin: num(fd.get('pMin')), pMax: num(fd.get('pMax')), sMin: num(fd.get('sMin')), sMax: num(fd.get('sMax')), ppmMax: num(fd.get('ppmMax')), age: fd.get('age') || '', drop: !!f.elements.drop.checked, shown: 60 });
+      Object.assign(MF, { hoods: fd.getAll('hoods'), types: fd.getAll('types'), srcs: fd.getAll('srcs'), rMin: num(fd.get('rMin')), rMax: num(fd.get('rMax')), pMin: num(fd.get('pMin')), pMax: num(fd.get('pMax')), sMin: num(fd.get('sMin')), sMax: num(fd.get('sMax')), ppmMax: num(fd.get('ppmMax')), age: fd.get('age') || '', sort: fd.get('sort') || 'new', drop: !!f.elements.drop.checked, shown: 60 });
       closeSheet(); render(); window.scrollTo(0, 0); return;
     }
     if (f.id === 'lform') {
