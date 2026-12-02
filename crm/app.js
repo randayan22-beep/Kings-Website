@@ -259,7 +259,8 @@ function viewClients() {
   const phones = new Set(mine.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
   const fresh = MKT.filter(m => isNew(m.first, 7));
   const sign = SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)));
-  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
+  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn imp" data-a="import">${ic('phone')}ייבוא</button><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
+  ${mine.filter(c => c.agent === me).length < 5 ? `<button class="strip gold" data-a="import"><span><b>ייבוא הלקוחות שלי</b> מאנשי הקשר בטלפון – המערכת מציעה, את/ה מאשר/ת</span><span>›</span></button>` : ''}
   ${sign.length ? `<details class="strip-d"><summary><span><b>${sign.length}</b> מתעניינים מאפליקציית ההחתמות עוד לא ברשימה</span><span class="chev">›</span></summary><div class="rows">
    ${sign.slice(0, 60).map((s, i) => `<div class="mrow"><div class="grow"><b>${esc(s.client_name)}</b> <span class="meta">${esc(dmy(s.created_at))}${isAdmin() ? ' · ' + esc(s.agent) : ''}</span><div class="meta">${[s.addr, s.prop_price && money(s.prop_price)].filter(Boolean).map(esc).join(' · ')}</div></div><button class="btn sm" data-signadd="${i}">${ic('plus')}הוספה</button></div>`).join('')}</div></details>` : ''}
   <p class="count">${cs.length} לקוחות${isAdmin() ? ' · של כל הסוכנים' : ''}</p>
@@ -270,6 +271,148 @@ function viewClients() {
    <div class="meta"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק${(() => { const n = ranked(c, fresh).length; return n ? ` · <b class="b b-new">${n} חדשים השבוע</b>` : ''; })()}</span></div></div></div>`; }).join('')}</div>`
     : '<div class="empty">עוד אין לקוחות. הוסיפו לקוח עם תקציב, שכונות וחדרים, והמערכת תציג נכסים מתאימים מהמשרד ומהשוק.</div>'}
 `;
+}
+/* ---------- import my clients from phone contacts ----------
+   WhatsApp chats can't be read by any outside app, so the sources are the phone's contacts:
+   a contacts file (vCard/CSV, scanned in full) or the phone's contact picker (Android Chrome).
+   Everything is parsed on the device; only contacts the agent approves are saved. */
+const IMP = { all: [], list: [], i: 0, added: 0, skipped: 0, q: '', mode: 'sug' };
+const KW = ['קונה', 'קונים', 'קנייה', 'לקנות', 'מוכר', 'מוכרת', 'מוכרים', 'למכור', 'שוכר', 'שוכרת', 'שוכרים', 'משכיר', 'משכירה', 'לשכור', 'שכירות', 'להשכרה', 'למכירה', 'משקיע', 'משקיעה', 'השקעה', 'לקוח', 'לקוחה', 'דירה', 'דירת', 'דירות', 'נכס', 'חדרים', 'חד׳', "חד'", 'מיליון', 'מליון', 'תקציב', 'נדל"ן', 'נדל״ן', 'נדלן', 'פנטהאוז', 'דופלקס', 'וילה', "קוטג'", 'מגרש', 'בית פרטי', 'דירת גן', 'עולה', 'עולים', 'מחו"ל', 'ממריקה', 'מצרפת'];
+const KW_EN = /\b(buyer|buying|seller|selling|client|investor|apartment|apt|rent|renter|tenant|landlord|property|real ?estate|olim|penthouse)\b/gi;
+const BROKER = /מתווך|מתווכת|תיווך|realtor|broker|רי.?מקס|re\/?max|אנגלו סכסון|anglo saxon|century ?21/i;
+const ROLE = [['מוכר', /מוכר|למכור|seller|selling/i], ['משכיר', /משכיר|landlord/i], ['שוכר', /שוכר|לשכור|renter|tenant/i], ['משקיע', /משקיע|השקעה|investor/i], ['קונה', /קונה|קונים|לקנות|buyer|buying/i]];
+const telKey = p => String(p || '').replace(/\D/g, '').slice(-9);
+const telNice = p => { let d = String(p || '').replace(/[^\d+]/g, ''); if (d.startsWith('+972')) d = '0' + d.slice(4); else if (d.startsWith('972') && d.length >= 12) d = '0' + d.slice(3); return d.replace(/^\+/, '+'); };
+function scoreContact(c) {
+  const t = [c.name, c.org, c.title, c.note, c.cats].filter(Boolean).join(' · ');
+  const hits = new Set();
+  for (const k of KW) if (t.includes(k)) hits.add(k);
+  for (const m of t.matchAll(KW_EN)) hits.add(m[0].toLowerCase());
+  for (const h of HOODS) if (t.includes(h)) hits.add(h);
+  if (/\d(?:[.,]5)?\s*(?:חד|ח['׳]|rooms?\b)/i.test(t)) hits.add('חדרים');
+  if (/\d+(?:[.,]\d+)?\s*(?:מיליון|מליון|מ['׳](?=\s|$)|M\b|mil)/i.test(t)) hits.add('מיליון');
+  const broker = BROKER.test(t);
+  return { ...c, text: t, hits: [...hits], score: broker ? 0 : hits.size, broker };
+}
+function guessFields(c) {
+  const t = c.text, o = { hoods: HOODS.filter(h => t.includes(h)).slice(0, 4) };
+  let m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:מיליון|מליון|מ['׳](?=\s|$)|M\b|mil)/i); if (m) o.budget = Math.round(parseFloat(m[1].replace(',', '.')) * 1e6);
+  else { m = t.match(/(\d{1,3}(?:,\d{3}){2,})/); if (m) o.budget = +m[1].replace(/,/g, ''); }
+  m = t.match(/(\d(?:[.,]5)?)\s*(?:חד|ח['׳]|rooms?\b)/i); if (m) o.rooms = m[1].replace(',', '.');
+  o.deal = /שוכר|לשכור|שכירות|להשכרה|renter|tenant|\brent\b/i.test(t) ? 'השכרה' : 'מכירה';
+  o.role = (ROLE.find(([, re]) => re.test(t)) || [])[0] || '';
+  for (const x of TYPES.slice(1)) if (t.includes(x)) { o.type = x; break; }
+  // "משה קונה 4 חד רחביה" → "משה"; keep the full contact name if nothing would remain
+  let n = c.name; for (const k of [...KW, ...HOODS]) n = n.split(k).join(' ');
+  n = n.replace(KW_EN, ' ').replace(/\d+(?:[.,]\d+)?\s*(?:חד['׳]?|ח['׳]|מ['׳]|M\b|mil\w*)?/gi, ' ').replace(/[-–|/\\(),.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  o.name = n.length >= 2 ? n : c.name;
+  return o;
+}
+function unfoldVcf(txt) { return txt.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').replace(/=\n/g, ''); }
+function qpDecode(v) { try { return decodeURIComponent(v.replace(/=([0-9A-F]{2})/gi, '%$1')); } catch (_) { return v; } }
+function parseVcf(txt) {
+  const out = [];
+  for (const card of unfoldVcf(txt).split(/BEGIN:VCARD/i).slice(1)) {
+    const c = { name: '', tels: [], org: '', title: '', note: '', cats: '' }; let n = '';
+    for (const line of card.split('\n')) {
+      const i = line.indexOf(':'); if (i < 0) continue;
+      const head = line.slice(0, i), key = head.split(';')[0].replace(/^item\d+\./i, '').toUpperCase();
+      let v = line.slice(i + 1).trim(); if (/QUOTED-PRINTABLE/i.test(head)) v = qpDecode(v);
+      v = v.replace(/\\n/gi, ' ').replace(/\\([,;:\\])/g, '$1');
+      if (key === 'FN') c.name = v; else if (key === 'N') n = v.split(';').slice(0, 3).reverse().filter(Boolean).join(' ');
+      else if (key === 'TEL') c.tels.push(v); else if (key === 'ORG') c.org = v.replace(/;/g, ' ').trim();
+      else if (key === 'TITLE') c.title = v; else if (key === 'NOTE') c.note = v; else if (key === 'CATEGORIES') c.cats = v;
+    }
+    c.name = (c.name || n || c.org || '').trim(); out.push(c);
+  }
+  return out;
+}
+function parseCsv(txt) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"' && txt[i + 1] === '"') { f += '"'; i++; } else if (ch === '"') q = false; else f += ch; }
+    else if (ch === '"') q = true; else if (ch === ',') { row.push(f); f = ''; } else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const h = (rows.shift() || []).map(x => x.trim().toLowerCase());
+  const col = re => h.map((x, i) => re.test(x) ? i : -1).filter(i => i >= 0);
+  const nm = col(/^(name|full name|display name|שם)$/), first = col(/first name|given name|שם פרטי/), last = col(/last name|family name|שם משפחה/);
+  const tel = col(/phone.*value|^phone|mobile|טלפון|נייד/), note = col(/^notes?$|הערות/), org = col(/organization.*name|company|^organi[sz]ation|חברה/), cats = col(/labels|group membership|תוויות/);
+  const g = (r, is) => is.map(i => r[i] || '').filter(Boolean).join(' ').trim();
+  return rows.filter(r => r.some(Boolean)).map(r => ({ name: g(r, nm) || [g(r, first), g(r, last)].filter(Boolean).join(' '), tels: tel.flatMap(i => String(r[i] || '').split(':::')).map(s => s.trim()).filter(Boolean), org: g(r, org), title: '', note: g(r, note), cats: g(r, cats).replace(/\* ?myContacts|:::/g, ' ') }));
+}
+function loadContacts(list, picked = false) {
+  const have = new Set(Object.values(clients).map(c => telKey(c.phone)).filter(Boolean)); const seen = new Set();
+  let dup = 0, nophone = 0;
+  IMP.all = [];
+  for (const c of list) {
+    const tel = (c.tels || []).find(x => telKey(x).length >= 9); if (!tel) { nophone++; continue; }
+    const k = telKey(tel); if (seen.has(k)) continue; seen.add(k);
+    if (have.has(k)) { dup++; continue; }
+    IMP.all.push(scoreContact({ ...c, name: c.name || telNice(tel), tel: telNice(tel) }));
+  }
+  IMP.all.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'he'));
+  Object.assign(IMP, { mode: picked ? 'all' : 'sug', i: 0, added: 0, skipped: 0, q: '', dup, nophone, picked });
+  IMP.list = picked ? IMP.all : IMP.all.filter(c => c.score > 0);
+  importOverview();
+}
+function importSheet() {
+  const picker = 'contacts' in navigator && 'select' in (navigator.contacts || {});
+  sheet(`<div class="sh"><h2>ייבוא הלקוחות שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  <p class="note" style="margin-top:0">אנשי הקשר נסרקים רק בטלפון שלך. המערכת מציעה את מי שנראה כמו לקוח (לפי מילים כמו קונה, מוכר, דירה, חד׳, מיליון, שם של שכונה), ואת/ה מאשר/ת אחד־אחד. רק מי שאושר נשמר ב-CRM.</p>
+  <label class="btn pri" style="width:100%;justify-content:center;margin:6px 0 4px">${ic('plus')}העלאת קובץ אנשי קשר<input type="file" id="impFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden></label>
+  <details class="box" style="margin-top:8px"><summary><b>איך מוציאים קובץ אנשי קשר?</b></summary>
+   <p><b>אייפון:</b> אפליקציית אנשי הקשר ← "רשימות" (למעלה) ← לחיצה ארוכה על "כל אנשי הקשר" ← ייצוא ← שמירה בקבצים. אחר כך כאן: "העלאת קובץ" ובחירת הקובץ.</p>
+   <p><b>אנדרואיד:</b> אפליקציית אנשי הקשר ← תיקון וניהול (בסמסונג: ניהול אנשי קשר) ← ייצוא לקובץ / לאחסון הטלפון.</p>
+   <p><b>Google Contacts במחשב:</b> contacts.google.com ← ייצוא ← vCard או CSV.</p></details>
+  ${picker ? `<button class="btn" style="width:100%;justify-content:center;margin-top:8px" data-a="impPick">${ic('phone')}בחירה ידנית מאנשי הקשר בטלפון</button><p class="note">נפתחת רשימת אנשי הקשר של הטלפון: אפשר לחפש בה (למשל "קונה") ולסמן כמה בבת אחת.</p>` : ''}
+  <p class="note"><b>וואטסאפ:</b> וואטסאפ לא מאפשר לאף אפליקציה חיצונית לקרוא שיחות. לקוח שנמצא רק בוואטסאפ – שומרים אותו קודם באנשי הקשר, ואז מייבאים.</p></div>`);
+}
+function importOverview() {
+  const n = IMP.list.length, all = IMP.all.length;
+  const extra = [IMP.dup && `${IMP.dup} כבר ב-CRM`, IMP.nophone && `${IMP.nophone} בלי טלפון`].filter(Boolean).join(' · ');
+  sheet(`<div class="sh"><h2>ייבוא הלקוחות שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  ${IMP.picked ? `<p><b>${n}</b> אנשי קשר נבחרו.</p>` : `<p style="margin-top:0"><b>${all}</b> אנשי קשר בקובץ · <b>${n}</b> נראים כמו לקוחות</p>`}
+  ${extra ? `<p class="note">${extra} – לא יוצגו.</p>` : ''}
+  ${n ? `<button class="btn pri" style="width:100%;justify-content:center" data-a="impGo">לעבור עליהם אחד־אחד</button>` : `<p class="note">לא נמצא איש קשר עם מילים שמרמזות על לקוח. אפשר לחפש למטה בכל אנשי הקשר.</p>`}
+  ${IMP.picked ? '' : `<section class="sec" style="margin-top:18px"><h3>חיפוש בכל אנשי הקשר</h3><label class="search">${ic('search')}<input id="impQ" type="search" placeholder="שם, טלפון, מילה…" value="${esc(IMP.q)}"></label><div class="rows" id="impRes" style="margin-top:8px">${impResults()}</div></section>`}</div>`);
+}
+function impResults() {
+  const q = IMP.q.trim(); if (!q) return '<p class="note" style="padding:4px 0">הקלידו כדי למצוא איש קשר שלא הוצע.</p>';
+  const r = IMP.all.filter(c => (c.text + ' ' + c.tel).includes(q) || telKey(c.tel).includes(q.replace(/\D/g, '') || '#')).slice(0, 30);
+  return r.map(c => `<div class="mrow" data-impone="${esc(c.tel)}" style="cursor:pointer"><div class="grow"><b>${esc(c.name)}</b><div class="meta" dir="ltr" style="text-align:right">${esc(c.tel)}</div></div>${c.done ? `<span class="meta">${c.done === 'add' ? 'נוסף ✓' : 'דולג'}</span>` : '<span class="chev">›</span>'}</div>`).join('') || '<p class="note" style="padding:4px 0">לא נמצא.</p>';
+}
+function impCard() {
+  while (IMP.i < IMP.list.length && IMP.list[IMP.i].done) IMP.i++;
+  const c = IMP.list[IMP.i];
+  if (!c) return sheet(`<div class="sh"><h2>סיימת ✓</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb"><p style="margin-top:0"><b>${IMP.added}</b> לקוחות נוספו${IMP.skipped ? ` · ${IMP.skipped} דולגו` : ''}.</p>
+   <p class="note">הלקוחות החדשים יופיעו בלשונית "היום" תחת "מחכים לקשר" ו"נכסים מוכנים לשליחה" כשיש להם התאמות.</p>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-a="close">סגירה</button>${IMP.picked ? '' : '<button class="btn" data-a="impOver">חיפוש בשאר אנשי הקשר</button>'}</div></div>`);
+  const g = guessFields(c); const hl = s => esc(s).replace(new RegExp(c.hits.map(h => esc(h).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '$^', 'gi'), m => `<mark>${m}</mark>`);
+  const left = IMP.list.slice(IMP.i).filter(x => !x.done).length;
+  sheet(`<div class="sh"><h2>${IMP.i + 1} מתוך ${IMP.list.length}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  <div class="impc"><div class="meta">באנשי הקשר: <b style="color:var(--ink)">${hl(c.name)}</b></div>
+   ${[c.org, c.title, c.note, c.cats].filter(Boolean).map(x => `<div class="meta">${hl(x)}</div>`).join('')}
+   ${c.broker ? '<p class="late" style="margin:6px 0 0">נראה כמו מתווך ולא לקוח</p>' : ''}</div>
+  <form class="form" id="impform">
+   <label>שם<input name="name" required value="${esc(g.name)}"></label><label>טלפון<input name="phone" type="tel" dir="ltr" value="${esc(c.tel)}"></label>
+   <label>מחפש<select name="deal">${['מכירה', 'השכרה'].map(x => `<option ${g.deal === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+   <label>תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(g.budget || '')}"></label>
+   <label>חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(g.rooms || '')}"></label>
+   <label>סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${g.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+   ${g.hoods.length ? `<div class="full" style="display:flex;flex-wrap:wrap;gap:6px">${g.hoods.map(h => `<label class="chip on" style="display:inline-flex;align-items:center"><input type="checkbox" name="hoods" value="${h}" checked hidden>${h}</label>`).join('')}</div>` : ''}
+   <label class="full">הערות<textarea name="notes" rows="2">${esc([g.role && `תפקיד: ${g.role}`, c.note].filter(Boolean).join(' · '))}</textarea></label>
+   <div class="full impbar"><button class="btn pri" type="submit">${ic('check')}הוספה כלקוח</button><button class="btn" type="button" data-a="impSkip">לא לקוח</button>${IMP.i ? '<button class="btn q" type="button" data-a="impBack">הקודם</button>' : ''}</div>
+  </form><p class="note" style="text-align:center">נשארו ${left} · <button class="lnk" data-a="impStop">לסיים כאן</button></p></div>`);
+  $('#sheet').dataset.imptel = c.tel;
+}
+async function impSave(f) {
+  const fd = new FormData(f), d = Object.fromEntries(fd), c = IMP.list[IMP.i];
+  const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const row = { id, agent_key: me, name: d.name.trim(), phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: 'אנשי קשר', updated_at: new Date().toISOString() };
+  const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
+  clients[id] = fromCli(data); c.done = 'add'; IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
 }
 function clientSheet(id, pre) {
   const c = id ? clients[id] : { agent: me, deal: 'מכירה', hoods: [], ...(pre || {}) };
@@ -732,6 +875,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-sendmatch]'))) { const c = clients[t.dataset.sendmatch]; sendSheet(matches(c).slice(0, 8).map(p => p.id), c.id); return; }
     if ((t = q('[data-editcli]'))) { clientSheet(t.dataset.editcli); return; }
     if ((t = q('[data-signadd]'))) { const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9))); const s = SIGN.filter(x => !phones.has(String(x.client_phone || '').replace(/\D/g, '').slice(-9)))[+t.dataset.signadd]; clientSheet(null, { name: s.client_name, phone: s.client_phone, budget: s.prop_price || '', notes: `מאפליקציית ההחתמות (${dmy(s.created_at)}): ${s.type_name || ''}${s.addr ? ' – ' + s.addr : ''}`, source: 'החתמות' }); return; }
+    if ((t = q('[data-impone]'))) { const c = IMP.all.find(x => x.tel === t.dataset.impone); if (c && c.done !== 'add') { c.done = ''; IMP.list = [c]; IMP.i = 0; IMP.picked = false; impCard(); } return; }
     if ((t = q('[data-invite]'))) { await invite(t.dataset.invite); return; }
     if ((t = q('[data-tdo]'))) { await taskDo(t.dataset.tdo, +t.dataset.tid); return; }
     if ((t = q('[data-rsend]'))) { readySheet(t.dataset.rsend); return; }
@@ -759,6 +903,13 @@ document.addEventListener('click', async e => {
     if (a === 'add') editSheet(null);
     if (a === 'edit') editSheet(el.dataset.id);
     if (a === 'addClient') clientSheet(null);
+    if (a === 'import') importSheet();
+    if (a === 'impGo') { IMP.i = 0; impCard(); }
+    if (a === 'impOver') importOverview();
+    if (a === 'impSkip') { const c = IMP.list[IMP.i]; if (c) { c.done = 'skip'; IMP.skipped++; IMP.i++; } impCard(); }
+    if (a === 'impBack') { let j = IMP.i - 1; while (j > 0 && IMP.list[j].done === 'add') j--; if (IMP.list[j] && IMP.list[j].done !== 'add') { if (IMP.list[j].done === 'skip') IMP.skipped--; IMP.list[j].done = ''; IMP.i = j; } impCard(); }
+    if (a === 'impStop') { IMP.i = IMP.list.length; impCard(); }
+    if (a === 'impPick') { try { const r = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: true }); if (r?.length) loadContacts(r.map(x => ({ name: (x.name || [])[0] || '', tels: x.tel || [], org: '', title: '', note: '', cats: '' })), true); } catch (err) { toast('הגישה לאנשי הקשר לא אושרה'); } }
     if (a === 'more') { MF.shown += 60; render(); }
     if (a === 'mfilter') filterSheet(el.dataset.kind);
     if (a === 'mclear') { Object.assign(el.dataset.kind === 'props' ? F : MF, clone(FL0)); MF.shown = 60; closeSheet(); render(); }
@@ -776,6 +927,7 @@ document.addEventListener('change', async e => {
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
         if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
+    if (t.id === 'impFile' && t.files[0]) { const f = t.files[0]; if (f.size > 30e6) return toast('הקובץ גדול מדי'); const txt = await f.text(); const list = /BEGIN:VCARD/i.test(txt) ? parseVcf(txt) : parseCsv(txt); if (!list.length) return toast('לא נמצאו אנשי קשר בקובץ'); loadContacts(list); return; }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
     if (t.name === 'hoods' || t.name === 'co' || t.name === 'types' || t.name === 'srcs') t.closest('.chip').classList.toggle('on', t.checked);
     const pid = s.dataset.pid; if (!pid) return; const p = { ...props[pid] };
@@ -786,6 +938,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'impQ') { IMP.q = el.value; $('#impRes').innerHTML = impResults(); return; }
   if (el.id === 'mq' || el.id === 'q' || el.id === 'cq') {
     clearTimeout(el._t); el._t = setTimeout(() => { if (el.id === 'mq') MF.q = el.value; else if (el.id === 'cq') CF.q = el.value; else F.q = el.value; MF.shown = 60; const id = el.id, pos = el.selectionStart; render(); const n = $('#' + id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } }, 300);
   }
@@ -838,6 +991,7 @@ document.addEventListener('submit', async e => {
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
       closeSheet(); tab = 'props'; F.view = 'all'; render(); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
     }
+    if (f.id === 'impform') { await impSave(f); return; }
     if (f.id === 'cform') {
       const fd = new FormData(f); const d = Object.fromEntries(fd); const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
       const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
