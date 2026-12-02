@@ -1,12 +1,13 @@
 // POST /api/voice — an agent's voice note → transcript + structured CRM fields.
 // Runs on Cloudflare Workers AI (binding "AI", set in the Pages project: Settings → Bindings → Workers AI).
 // Free daily allocation: 10,000 neurons. Whisper turbo ≈ 47 neurons per audio minute; the field
-// extraction ≈ 50–100 neurons per note, so roughly 80+ one-minute notes a day cost nothing.
+// extraction ≈ 25–30 neurons per note, so well over 100 one-minute notes a day cost nothing.
 // Only signed-in CRM agents may call it (Supabase session token, checked against crm_profiles).
 const SB = 'https://fqnvnaprmoujmxlizhva.supabase.co';
 const KEY = 'sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const STT = '@cf/openai/whisper-large-v3-turbo';
-const LLM = '@cf/google/gemma-3-12b-it';
+// Chosen after testing on real Hebrew agent notes (Dec 2026): Llama 4 Scout got every field right, ~2–4 s, ~25 neurons.
+const LLMS = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
 const MAX_BYTES = 6 * 1024 * 1024; // ~5 minutes of compressed speech
 const HOODS = ['רחביה', 'טלביה', 'המושבה הגרמנית', 'המושבה היוונית', 'קטמון הישנה', 'בקעה', 'ארנונה', 'אבו תור', 'מרכז העיר', 'נחלאות', 'מוסררה', 'בית הכרם', 'ממילא', 'ימין משה', 'הרובע היהודי', 'קרית שמואל', 'רסקו', 'שערי חסד', 'גבעת שאול', 'הר נוף', 'רמות', 'תלפיות', 'קרית יובל', 'בית וגן', 'הגבעה הצרפתית', 'ארמון הנציב', 'עין כרם'];
 const TYPES = ['דירה', 'פנטהאוז', 'דופלקס', 'דירת גן', 'בית פרטי', 'פרויקט חדש'];
@@ -57,8 +58,8 @@ function pickText(r) {
   if (!r) return '';
   if (typeof r === 'string') return r;
   if (typeof r.response === 'string') return r.response;
+  const c = r.choices?.[0]?.message?.content; if (typeof c === 'string' && c.includes('{')) return c;
   if (r.response && typeof r.response === 'object') return JSON.stringify(r.response);
-  const c = r.choices?.[0]?.message?.content; if (typeof c === 'string') return c;
   const o = r.output?.flatMap?.(x => x.content || [])?.find?.(x => x.text)?.text; if (o) return o;
   return '';
 }
@@ -109,12 +110,15 @@ export async function onRequestPost({ request, env }) {
     const r = await env.AI.run(STT, { audio: b64(buf), language: 'he', vad_filter: true, initial_prompt: 'הערה של סוכן נדל"ן בירושלים: לקוח, נכס, חדרים, מטר, מיליון שקל, שכונה, רחביה, טלביה, קטמון, בקעה, ארנונה.' });
     text = (r?.text || (r?.segments || []).map(s => s.text).join(' ') || '').trim();
   } catch (e) { return json({ error: 'stt_failed', message: String(e?.message || e) }, 502); }
-  if (!text) return json({ error: 'no_speech' }, 422);
+  // Whisper fills silence/mumbling with stock phrases ("תודה רבה", subtitle credits); treat those as no speech
+  if (!text || /^(תודה( רבה)?|כתוביות[^.]*|תורגם[^.]*|thank you)[.!]?$/i.test(text)) return json({ error: 'no_speech' }, 422);
 
   let fields = {};
-  try {
-    const r = await env.AI.run(LLM, { messages: [{ role: 'system', content: PROMPTS[kind] }, { role: 'user', content: text }], max_tokens: 900, temperature: 0.1 });
-    fields = clean(kind, parseJSON(pickText(r)));
-  } catch (_) { /* the transcript alone is still useful; the app fills what it can */ }
+  for (const model of LLMS) { // fallback model if the first fails or returns no JSON; the transcript alone is still useful
+    try {
+      const r = await env.AI.run(model, { messages: [{ role: 'system', content: PROMPTS[kind] }, { role: 'user', content: text }], max_tokens: 1200, temperature: 0.1 });
+      const f = parseJSON(pickText(r)); if (f) { fields = clean(kind, f); break; }
+    } catch (_) { }
+  }
   return json({ kind, text, fields });
 }
