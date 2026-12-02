@@ -183,6 +183,7 @@ function editSheet(id, prefill) {
   draft = (p.photos || []).map(s => ({ s }));
   const admin = isAdmin();
   sheet(`<div class="sh"><h2>${id ? 'עריכת נכס' : 'נכס חדש'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  ${voiceBox('property')}
   ${id ? '' : `<div class="paste"><p><b>${ic('magic')} מילוי אוטומטי:</b> הדביקו כאן מודעה מוואטסאפ, והמערכת תמלא מחיר, חדרים, מ״ר ושכונה.</p><textarea id="pasteTxt" style="width:100%;min-height:80px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--card);color:var(--ink)">${esc(prefill?.desc || '')}</textarea><button class="btn sm" style="margin-top:8px" data-a="autofill">מלא אוטומטית</button></div><br>`}
   <form class="form" id="pform">
    <label class="full">כותרת<input name="title" required value="${esc(p.title || '')}" placeholder="לדוגמה: 4 חדרים עם מרפסת סוכה ברחביה"></label>
@@ -201,6 +202,7 @@ function editSheet(id, prefill) {
    <label class="chk full"><input type="checkbox" name="home" ${p.home !== false ? 'checked' : ''}>גם בעמוד הבית של האתר (רק כשהתמונה הראשונה יפה ואיכותית)</label>
    <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">סוכנים שותפים (יכולים לערוך)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${A.filter(a => a.id !== p.owner).map(a => `<label class="chip ${p.co?.includes(a.id) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="co" value="${a.id}" ${p.co?.includes(a.id) ? 'checked' : ''} hidden>${esc(a.name)}</label>`).join('')}</div></fieldset>
    <label class="full">תיאור<textarea name="desc">${esc(p.desc || '')}</textarea></label>
+   <label class="full vpriv" hidden>מידע פנימי מההקלטה – יישמר בפרטי בעל הנכס (לא מתפרסם)<textarea name="privNotes"></textarea></label>
    <div class="full"><div class="thumbs" id="thumbs"></div><label class="btn" style="margin-top:8px;width:fit-content">${ic('cam')}הוספת תמונות<input type="file" id="photoIn" accept="image/*" multiple hidden></label><p class="note">התמונה הראשונה היא תמונת השער באתר. לחיצה על ★ הופכת תמונה לתמונת השער. התמונות מוקטנות אוטומטית ונשמרות באחסון של המשרד.</p></div>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">${id ? 'שמירה' : 'הוספת הנכס'}</button><button class="btn" type="button" data-a="close">ביטול</button></div>
   </form></div>`);
@@ -414,9 +416,68 @@ async function impSave(f) {
   const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
   clients[id] = fromCli(data); c.done = 'add'; IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
 }
+/* ---------- voice notes: record → /api/voice (Workers AI: Whisper + field extraction) → fill the open form ---------- */
+const VOICE = { rec: null, chunks: [], t0: 0, timer: null, kind: '', stream: null };
+const voiceBox = kind => `<div class="voice" data-vkind="${kind}"><button type="button" class="btn vbtn" data-a="voice">${ic('mic')}<span>${kind === 'client' ? 'הקלטה במקום הקלדה' : 'לתאר את הנכס בהקלטה'}</span></button>
+ <p class="note vhint">${kind === 'client' ? 'לדוגמה: "משה כהן, 052…, מחפש 4 חדרים ברחביה או טלביה עד 6 מיליון, עם חניה, רוצה להיכנס בקיץ"' : 'לדוגמה: "דירת 4 חדרים ברחוב עזה, קומה 3, 110 מטר, 5.2 מיליון, בלעדיות, מרפסת סוכה… הבעלים גמיש עד 5"'}</p><div class="vout" hidden></div></div>`;
+async function voiceToggle() {
+  if (VOICE.rec && VOICE.rec.state === 'recording') { VOICE.rec.stop(); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return toast('הדפדפן לא תומך בהקלטה');
+  const box = $('#sheet .voice'); if (!box) return;
+  try { VOICE.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch (_) { return toast('צריך לאשר גישה למיקרופון'); }
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+  VOICE.rec = new MediaRecorder(VOICE.stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
+  VOICE.chunks = []; VOICE.kind = box.dataset.vkind; VOICE.t0 = Date.now();
+  VOICE.rec.ondataavailable = e => { if (e.data.size) VOICE.chunks.push(e.data); };
+  VOICE.rec.onstop = voiceSend;
+  VOICE.rec.start(1000);
+  const btn = box.querySelector('.vbtn'); btn.classList.add('rec');
+  const tick = () => { const s = Math.floor((Date.now() - VOICE.t0) / 1000); btn.querySelector('span').textContent = `עצירה ושליחה · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= 180) VOICE.rec.stop(); };
+  tick(); VOICE.timer = setInterval(tick, 500);
+}
+function voiceStopTracks() { clearInterval(VOICE.timer); VOICE.stream?.getTracks().forEach(t => t.stop()); VOICE.stream = null; }
+async function voiceSend() {
+  voiceStopTracks();
+  const box = $('#sheet .voice'); const btn = box?.querySelector('.vbtn'); if (!box) return;
+  const blob = new Blob(VOICE.chunks, { type: VOICE.rec.mimeType || 'audio/webm' });
+  btn.classList.remove('rec'); btn.disabled = true; btn.querySelector('span').textContent = 'מתמלל וממלא…';
+  try {
+    if (blob.size < 2000) throw new Error('short');
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(`/api/voice?kind=${VOICE.kind}`, { method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': blob.type }, body: blob });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'http' + r.status);
+    voiceApply(box, j);
+  } catch (e) {
+    const m = { short: 'ההקלטה קצרה מדי', no_speech: 'לא נשמע דיבור בהקלטה', too_large: 'ההקלטה ארוכה מדי (עד 3 דקות)', unauthorized: 'צריך להתחבר מחדש', no_ai_binding: 'שירות ההקלטה עוד לא הופעל בשרת' }[e.message];
+    toast(m || 'התמלול נכשל – אפשר לנסות שוב'); if (!m) console.error(e);
+  } finally { btn.disabled = false; btn.querySelector('span').textContent = 'הקלטה נוספת'; }
+}
+function voiceApply(box, { kind, text, fields: f = {} }) {
+  const form = box.closest('.sb').querySelector('form'); if (!form) return;
+  // what the model missed, the local parsers fill (numbers, neighbourhoods)
+  if (kind === 'property') { const loc = parseListing(text); for (const k of ['price', 'rooms', 'sqm', 'floor', 'hood', 'type', 'address']) if (f[k] == null && loc[k] != null) f[k] = loc[k]; }
+  else { const loc = guessFields({ text, name: '' }); if (f.budget == null && loc.budget) f.budget = loc.budget; if (f.rooms == null && loc.rooms) f.rooms = loc.rooms; if (!f.hoods?.length && loc.hoods.length) f.hoods = loc.hoods; }
+  const filled = [], L = { name: 'שם', phone: 'טלפון', deal: 'סוג עסקה', budget: 'תקציב', rooms: 'חדרים', type: 'סוג נכס', title: 'כותרת', hood: 'שכונה', address: 'כתובת', price: 'מחיר', sqm: 'מ״ר', floor: 'קומה' };
+  const set = (name, v, force) => { const el = form.elements[name]; if (!el || v == null || v === '') return; if (!force && el.value && el.tagName !== 'SELECT') return; el.value = v; el.classList.add('vfill'); filled.push(L[name] || name); };
+  for (const k of ['name', 'phone', 'budget', 'rooms', 'title', 'hood', 'address', 'price', 'sqm', 'floor']) set(k, f[k]);
+  for (const k of ['deal', 'type']) if (f[k] && [...(form.elements[k]?.options || [])].some(o => o.value === f[k])) set(k, f[k], true);
+  if (kind === 'client' && f.hoods?.length) { for (const h of f.hoods) { const c = form.querySelector(`input[name=hoods][value="${CSS.escape(h)}"]`); if (c && !c.checked) { c.checked = true; c.closest('.chip')?.classList.add('on'); } } filled.push('שכונות'); }
+  if (kind === 'property' && typeof f.exclusive === 'boolean' && form.elements.exclusive) { form.elements.exclusive.checked = f.exclusive; if (f.exclusive) filled.push('בלעדיות'); }
+  const ta = form.elements[kind === 'client' ? 'notes' : 'desc'], add = kind === 'client' ? f.notes : f.desc;
+  if (ta && add) { ta.value = ta.value ? ta.value.trim() + '\n' + add : add; ta.classList.add('vfill'); filled.push(kind === 'client' ? 'הערות' : 'תיאור'); }
+  if (kind === 'property' && f.private && form.elements.privNotes) { const w = form.querySelector('.vpriv'); w.hidden = false; form.elements.privNotes.value = (form.elements.privNotes.value ? form.elements.privNotes.value + '\n' : '') + f.private; filled.push('מידע פנימי'); }
+  const out = box.querySelector('.vout'); out.hidden = false;
+  out.innerHTML = `<b>${filled.length ? 'מולא: ' + esc(filled.join(', ')) : 'לא זוהו שדות – התמלול נוסף למטה'}</b><div class="meta">"${esc(text)}"</div>`;
+  if (!filled.length && ta) { ta.value = ta.value ? ta.value.trim() + '\n' + text : text; }
+  box.querySelector('.vhint')?.remove();
+  toast(filled.length ? 'מולא מההקלטה – כדאי לעבור לפני שמירה' : 'התמלול נוסף');
+}
 function clientSheet(id, pre) {
   const c = id ? clients[id] : { agent: me, deal: 'מכירה', hoods: [], ...(pre || {}) };
   sheet(`<div class="sh"><h2>${id ? 'עריכת לקוח' : 'לקוח חדש'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  ${voiceBox('client')}
   <form class="form" id="cform"><label>שם<input name="name" required value="${esc(c.name || '')}"></label><label>טלפון<input name="phone" type="tel" dir="ltr" value="${esc(c.phone || '')}"></label>
   <label>מחפש<select name="deal">${['מכירה', 'השכרה'].map(x => `<option ${c.deal === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
   <label>תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(c.budget || '')}"></label><label>חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(c.rooms || '')}"></label>
@@ -815,8 +876,8 @@ function rebuildMsg() {
   const m = $('#msg'); m.value = s.dataset.kind === 'mixed' ? mixedMsg(mixedItems(), clients[s.dataset.cid], l) : s.dataset.kind === 'market' ? marketMsg(ids.map(id => MKT.find(x => x.id === id)).filter(Boolean), c, l) : msgFor(ids, c, l); m.dir = l === 'en' ? 'ltr' : 'rtl';
   s.querySelectorAll('[data-mlang]').forEach(b => b.classList.toggle('on', b.dataset.mlang === l));
 }
-function sheet(html) { $('#sheet').innerHTML = html; $('#ov').classList.add('on'); document.body.style.overflow = 'hidden'; $('#sheet').scrollTop = 0; }
-function closeSheet() { if (!me) return; $('#ov').classList.remove('on'); document.body.style.overflow = ''; const s = $('#sheet'); for (const k of Object.keys(s.dataset)) delete s.dataset[k]; }
+function sheet(html) { if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); } $('#sheet').innerHTML = html; $('#ov').classList.add('on'); document.body.style.overflow = 'hidden'; $('#sheet').scrollTop = 0; }
+function closeSheet() { if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); } if (!me) return; $('#ov').classList.remove('on'); document.body.style.overflow = ''; const s = $('#sheet'); for (const k of Object.keys(s.dataset)) delete s.dataset[k]; }
 function render() {
   if (!me) return;
   const n = INBOX.length;
@@ -904,6 +965,7 @@ document.addEventListener('click', async e => {
     if (a === 'edit') editSheet(el.dataset.id);
     if (a === 'addClient') clientSheet(null);
     if (a === 'import') importSheet();
+    if (a === 'voice') voiceToggle();
     if (a === 'impGo') { IMP.i = 0; impCard(); }
     if (a === 'impOver') importOverview();
     if (a === 'impSkip') { const c = IMP.list[IMP.i]; if (c) { c.done = 'skip'; IMP.skipped++; IMP.i++; } impCard(); }
@@ -988,6 +1050,7 @@ document.addEventListener('submit', async e => {
       }
       const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
       await saveProp(p);
+      if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
       closeSheet(); tab = 'props'; F.view = 'all'; render(); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
     }

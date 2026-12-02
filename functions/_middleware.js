@@ -33,6 +33,7 @@ async function sharePage(ctx, id, url) {
 
 export const onRequest = async (ctx) => {
   const url = new URL(ctx.request.url);
+  if (url.pathname.startsWith('/api/')) return ctx.next(); // Pages Functions under functions/api
   if (url.hostname === 'crm.kings-jerusalem.com' && !url.pathname.startsWith('/crm/')) {
     url.pathname = '/crm' + url.pathname;
     const res = await ctx.env.ASSETS.fetch(new Request(url.toString(), ctx.request));
