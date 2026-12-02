@@ -463,7 +463,7 @@ function voiceApply(box, { kind, text, fields: f = {} }) {
   const set = (name, v, force) => { const el = form.elements[name]; if (!el || v == null || v === '') return; if (!force && el.value && el.tagName !== 'SELECT') return; el.value = v; el.classList.add('vfill'); filled.push(L[name] || name); };
   for (const k of ['name', 'phone', 'budget', 'rooms', 'title', 'hood', 'address', 'price', 'sqm', 'floor']) set(k, f[k]);
   for (const k of ['deal', 'type']) if (f[k] && [...(form.elements[k]?.options || [])].some(o => o.value === f[k])) set(k, f[k], true);
-  if (kind === 'client' && f.hoods?.length) { for (const h of f.hoods) { const c = form.querySelector(`input[name=hoods][value="${CSS.escape(h)}"]`); if (c && !c.checked) { c.checked = true; c.closest('.chip')?.classList.add('on'); } } filled.push('שכונות'); }
+  if (kind === 'client' && f.hoods?.length) { for (const h of f.hoods) hoodAdd(form, h); filled.push('שכונות'); }
   if (kind === 'property' && typeof f.exclusive === 'boolean' && form.elements.exclusive) { form.elements.exclusive.checked = f.exclusive; if (f.exclusive) filled.push('בלעדיות'); }
   const ta = form.elements[kind === 'client' ? 'notes' : 'desc'], add = kind === 'client' ? f.notes : f.desc;
   if (ta && add) { ta.value = ta.value ? ta.value.trim() + '\n' + add : add; ta.classList.add('vfill'); filled.push(kind === 'client' ? 'הערות' : 'תיאור'); }
@@ -474,6 +474,25 @@ function voiceApply(box, { kind, text, fields: f = {} }) {
   box.querySelector('.vhint')?.remove();
   toast(filled.length ? 'מולא מההקלטה – כדאי לעבור לפני שמירה' : 'התמלול נוסף');
 }
+/* neighbourhood picker: the common ones as chips, any other by typing (autocomplete from the full list) */
+const COMMON_HOODS = ['רחביה', 'קטמון הישנה', 'טלביה', 'מרכז העיר', 'תלפיות', 'ארנונה', 'שערי חסד', 'נחלאות'];
+const hoodChip = (h, on) => `<label class="chip ${on ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="hoods" value="${esc(h)}" ${on ? 'checked' : ''} hidden>${esc(h)}</label>`;
+const hoodPicker = sel => `<fieldset class="full hoodpick" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">שכונות</legend>
+ <div class="hchips" style="display:flex;flex-wrap:wrap;gap:6px">${[...COMMON_HOODS, ...sel.filter(h => !COMMON_HOODS.includes(h))].map(h => hoodChip(h, sel.includes(h))).join('')}</div>
+ <div style="position:relative;margin-top:8px"><input class="hq" placeholder="שכונה אחרת – להתחיל להקליד…" autocomplete="off" enterkeyhint="done"><div class="hsug"></div></div></fieldset>`;
+function hoodAdd(form, h) {
+  h = String(h || '').trim(); if (!h) return;
+  const box = form.querySelector('.hchips'); if (!box) return;
+  let c = [...box.querySelectorAll('input[name=hoods]')].find(x => x.value === h);
+  if (!c) { box.insertAdjacentHTML('beforeend', hoodChip(h, true)); return; }
+  c.checked = true; c.closest('.chip').classList.add('on');
+}
+function hoodSuggest(inp) {
+  const q = inp.value.trim(), out = inp.parentElement.querySelector('.hsug');
+  const shown = new Set([...inp.closest('.hoodpick').querySelectorAll('input[name=hoods]:checked')].map(x => x.value));
+  const r = q ? [...HOODS.filter(h => h.startsWith(q)), ...HOODS.filter(h => !h.startsWith(q) && h.includes(q))].filter(h => !shown.has(h)).slice(0, 6) : [];
+  out.innerHTML = r.map(h => `<button type="button" data-hsug="${esc(h)}">${esc(h)}</button>`).join('') + (q && !HOODS.includes(q) && !r.length ? `<button type="button" data-hsug="${esc(q)}">הוספת "${esc(q)}"</button>` : '');
+}
 function clientSheet(id, pre) {
   const c = id ? clients[id] : { agent: me, deal: 'מכירה', hoods: [], ...(pre || {}) };
   sheet(`<div class="sh"><h2>${id ? 'עריכת לקוח' : 'לקוח חדש'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
@@ -483,7 +502,7 @@ function clientSheet(id, pre) {
   <label>תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(c.budget || '')}"></label><label>חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(c.rooms || '')}"></label>
   <label>סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${c.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
   <label>סוכן מטפל<select name="agent" ${isAdmin() ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${c.agent === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
-  <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">שכונות</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${HOODS.map(h => `<label class="chip ${c.hoods?.includes(h) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="hoods" value="${h}" ${c.hoods?.includes(h) ? 'checked' : ''} hidden>${h}</label>`).join('')}</div></fieldset>
+  ${hoodPicker(c.hoods || [])}
   <label class="full">הערות<textarea name="notes">${esc(c.notes || '')}</textarea></label>
   ${id ? '' : '<label class="chk full"><input type="checkbox" name="plan" checked>להפעיל תוכנית מעקב "לקוח חדש" (הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21)</label>'}
   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
@@ -936,6 +955,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-sendmatch]'))) { const c = clients[t.dataset.sendmatch]; sendSheet(matches(c).slice(0, 8).map(p => p.id), c.id); return; }
     if ((t = q('[data-editcli]'))) { clientSheet(t.dataset.editcli); return; }
     if ((t = q('[data-signadd]'))) { const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9))); const s = SIGN.filter(x => !phones.has(String(x.client_phone || '').replace(/\D/g, '').slice(-9)))[+t.dataset.signadd]; clientSheet(null, { name: s.client_name, phone: s.client_phone, budget: s.prop_price || '', notes: `מאפליקציית ההחתמות (${dmy(s.created_at)}): ${s.type_name || ''}${s.addr ? ' – ' + s.addr : ''}`, source: 'החתמות' }); return; }
+    if ((t = q('[data-hsug]'))) { const inp = t.closest('.hoodpick').querySelector('.hq'); hoodAdd(t.closest('form'), t.dataset.hsug); inp.value = ''; hoodSuggest(inp); return; }
     if ((t = q('[data-impone]'))) { const c = IMP.all.find(x => x.tel === t.dataset.impone); if (c && c.done !== 'add') { c.done = ''; IMP.list = [c]; IMP.i = 0; IMP.picked = false; impCard(); } return; }
     if ((t = q('[data-invite]'))) { await invite(t.dataset.invite); return; }
     if ((t = q('[data-tdo]'))) { await taskDo(t.dataset.tdo, +t.dataset.tid); return; }
@@ -1000,6 +1020,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.classList?.contains('hq')) { hoodSuggest(el); return; }
   if (el.id === 'impQ') { IMP.q = el.value; $('#impRes').innerHTML = impResults(); return; }
   if (el.id === 'mq' || el.id === 'q' || el.id === 'cq') {
     clearTimeout(el._t); el._t = setTimeout(() => { if (el.id === 'mq') MF.q = el.value; else if (el.id === 'cq') CF.q = el.value; else F.q = el.value; MF.shown = 60; const id = el.id, pos = el.selectionStart; render(); const n = $('#' + id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } }, 300);
@@ -1064,7 +1085,7 @@ document.addEventListener('submit', async e => {
     }
   } catch (err) { fail(err, 'השמירה נכשלה'); } finally { if (btn) btn.disabled = false; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#ov').classList.contains('on')) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('hq')) { e.preventDefault(); const b = e.target.parentElement.querySelector('[data-hsug]'); if (b) b.click(); return; } if (e.key === 'Escape' && $('#ov').classList.contains('on')) closeSheet(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && me && Date.now() - loadedAt > 120000 && !$('#ov').classList.contains('on')) { try { await loadAll(); render(); } catch (_) { } } });
 $('#meBtn').addEventListener('click', () => me && meSheet());
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && me) location.reload(); });
