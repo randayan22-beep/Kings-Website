@@ -35,8 +35,8 @@ export const PRINT = {
         { k: 'license', font: 'exo5', size: 2.6, x: 12.4, y: 45.3, align: 'l', maxW: 37, color: DARK, icon: 'ID', ix: 8.3, prefix: 'License No. ' },
         { k: 'name_he', font: 'heb7', size: 3.8, x: 73.6, y: 36.2, align: 'c', maxW: 33, color: WHITE, rtl: true },
         { k: 'title', font: 'heb4', size: 2.35, x: 73.6, y: 40.6, align: 'c', maxW: 34, color: CGOLD, rtl: true },
-        { k: 'name_he', font: 'heb3', size: 4.7, x: 47, y: 30.5, align: 'c', maxW: 72, color: CREAM, rtl: true, page: 1 },
-        { k: 'name_en', font: 'frank', size: 4.0, x: 47, y: 37.2, align: 'c', maxW: 72, color: CREAM, page: 1 },
+        { k: 'name_he', font: 'heb3', size: 4.7, x: 47, y: 30.2, align: 'c', maxW: 72, color: CREAM, rtl: true, page: 1 },
+        { k: 'name_en', font: 'frank', size: 4.0, x: 47, y: 38.6, align: 'c', maxW: 72, color: CREAM, page: 1 },
       ] },
       modern: { label: 'עיצוב חדש', pages: ['card-front', 'card-back'], fields: [
         { k: 'name_he', font: 'heb7', size: 6.4, x: 86, y: 13.4, align: 'r', maxW: 50, color: NAVY, rtl: true, page: 1 },
@@ -68,9 +68,9 @@ export const PRINT = {
     sizes: { '85x200': { k: 1, label: '85×200 ס״מ' } },
     variants: { openhouse: { label: 'בית פתוח', pages: ['rollup'] } },
     fields: [
-      { k: 'name_en', font: 'mont6', size: 44, x: 405, y: 1546, align: 'r', maxW: 330, color: WHITE },
-      { k: 'name_he', font: 'heb5', size: 50, x: 446, y: 1548, align: 'l', maxW: 330, color: WHITE, rtl: true },
-      { k: 'phone', font: 'mont', size: 96, x: 425, y: 1668, align: 'c', maxW: 700, color: [0.96, 0.77, 0.09] },
+      { k: 'name_he', font: 'frk7', size: 86, x: 425, y: 1565, align: 'c', maxW: 560, color: [0.953, 0.918, 0.824], rtl: true },
+      { k: 'name_en', font: 'mont6', size: 30, x: 425, y: 1625, align: 'c', maxW: 560, color: [0.788, 0.635, 0.31], upper: true, track: 0.22 },
+      { k: 'phone', font: 'mont7', size: 104, x: 425, y: 1762, align: 'c', maxW: 560, color: [0.941, 0.839, 0.541] },
     ],
   },
 };
