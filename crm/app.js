@@ -59,8 +59,8 @@ const isNew = (d, days = 3) => d && String(d) > MKT_START && (Date.now() - new D
 const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.message ? ': ' + e.message : '')); };
 
 /* ---------- data ---------- */
-const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false });
-const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false } });
+const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false, total: r.total_floors, listing: r.listing || {}, portals: r.portals || {} });
+const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false }, total_floors: p.total ?? null, listing: p.listing || {} });
 const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at, lastContact: r.last_contact_at });
 
 async function loadAll() {
@@ -79,7 +79,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
-  await Promise.all([loadToday(), prLoad()]);
+  await Promise.all([loadToday(), prLoad(), portLoad()]);
   loadedAt = Date.now();
   signThumbs();
 }
@@ -117,7 +117,7 @@ function card(p) {
   return `<article class="card ${picked ? 'picked' : ''}" data-open="${esc(p.id)}">
   <div class="ph">${p.photos?.[0] ? `<img src="${esc(thumb(p.photos[0], 600))}" onerror="this.onerror=null;this.src='${esc(purl(p.photos[0]))}'" alt="" loading="lazy">` : 'אין תמונה'}
    <button class="pick" data-pick="${esc(p.id)}" aria-label="בחירה" aria-pressed="${picked}">${picked ? ic('check') : ''}</button>
-   <div class="badges">${p.exclusive ? '<span class="b b-ex">בלעדיות</span>' : ''}${p.onSite ? '<span class="b b-site">באתר</span>' : ''}${p.status && p.status !== 'פעיל' ? `<span class="b b-st">${esc(p.status)}</span>` : ''}</div></div>
+   <div class="badges">${p.exclusive ? '<span class="b b-ex">בלעדיות</span>' : ''}${p.onSite ? '<span class="b b-site">באתר</span>' : ''}${portBadge(p)}${p.status && p.status !== 'פעיל' ? `<span class="b b-st">${esc(p.status)}</span>` : ''}</div></div>
   <div class="cb"><div class="price">${money(p.price)}</div><div class="ttl">${esc(p.title)}</div>
    <div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div>
    <div class="own">${av(p.owner)}<span>${esc(o ? o.name : 'לא משויך')}</span>${(p.co || []).length ? `<small>${p.co.length > 1 ? '+' + p.co.length + ' שותפים' : '+ שותף'}</small>` : ''}</div></div></article>`;
@@ -144,6 +144,7 @@ function detail(id) {
    ${(p.co || []).map(c => `<div class="row">${av(c)}<div class="grow">${esc(ag(c)?.name || c)} <small style="color:var(--mute)">שותף</small></div></div>`).join('')}</div>
   <div class="box"><div class="row"><div class="grow"><b>מוצג באתר</b><div class="note">${p.onSite ? 'הנכס מופיע ב-kings-jerusalem.com. כיבוי המתג מוריד אותו מהאתר.' : 'הנכס פנימי בלבד. הדלקת המתג מפרסמת אותו באתר.'}</div></div><label class="sw"><input type="checkbox" data-toggle="onSite" ${p.onSite ? 'checked' : ''} ${ed ? '' : 'disabled'} aria-label="מוצג באתר"><span></span></label></div>
    <div class="row"><div class="grow"><b>סטטוס</b></div><select class="sel" data-field="status" ${ed ? '' : 'disabled'}>${STATUS.map(s => `<option ${p.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+  ${portBox(p)}
   ${p.desc ? `<div class="box"><h3>תיאור</h3><p class="desc">${esc(p.desc)}</p></div>` : ''}
   ${canPriv(p) ? `<div class="box private"><h3>פרטים פנימיים – לסוכן האחראי ולהנהלה בלבד</h3>
    <div class="form"><label>שם בעל הנכס<input data-priv="ownerName" value="${esc(p.priv?.ownerName || '')}"></label><label>טלפון בעל הנכס<input data-priv="ownerPhone" type="tel" dir="ltr" value="${esc(p.priv?.ownerPhone || '')}"></label>
@@ -216,6 +217,7 @@ function editSheet(id, prefill) {
    <label class="chk full"><input type="checkbox" name="home" ${p.home !== false ? 'checked' : ''}>גם בעמוד הבית של האתר (רק כשהתמונה הראשונה יפה ואיכותית)</label>
    <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">סוכנים שותפים (יכולים לערוך)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${A.filter(a => a.id !== p.owner).map(a => `<label class="chip ${p.co?.includes(a.id) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="co" value="${a.id}" ${p.co?.includes(a.id) ? 'checked' : ''} hidden>${esc(a.name)}</label>`).join('')}</div></fieldset>
    <label class="full">תיאור<textarea name="desc">${esc(p.desc || '')}</textarea></label>
+   ${portFields(p)}
    <label class="full vpriv" hidden>מידע פנימי מההקלטה – יישמר בפרטי בעל הנכס (לא מתפרסם)<textarea name="privNotes"></textarea></label>
    <div class="full"><div class="thumbs" id="thumbs"></div><label class="btn" style="margin-top:8px;width:fit-content">${ic('cam')}הוספת תמונות<input type="file" id="photoIn" accept="image/*" multiple hidden></label><p class="note">התמונה הראשונה היא תמונת השער באתר. לחיצה על ★ הופכת תמונה לתמונת השער. התמונות מוקטנות אוטומטית ונשמרות באחסון של המשרד.</p></div>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">${id ? 'שמירה' : 'הוספת הנכס'}</button><button class="btn" type="button" data-a="close">ביטול</button></div>
@@ -865,6 +867,157 @@ async function prManualSheet(o) {
    <label class="full" style="display:block;margin-top:12px;font-size:13px;color:var(--mute)">תוכן המייל<textarea readonly rows="9" style="width:100%">${esc(o.body)}</textarea></label></div>`);
 }
 
+/* ---------- Yad2 / Madlan: the agent fills the details and asks; only Ran publishes (the office account) ----------
+   Filters before a request reaches Ran (also enforced in the database): exclusive and not expired, every detail
+   Yad2/Madlan ask for is filled, one open request per property, at most PORT_MAX open requests per agent. */
+let PORT = [], PC = [];
+const PORTALS = { yad2: 'יד2', madlan: 'מדלן' };
+const PORT_MAX = 2;
+const portAdmin = () => me === 'ran';
+const COND = ['חדש מקבלן', 'חדש (עד 10 שנים)', 'משופץ', 'שמור', 'דרוש שיפוץ'];
+const POTENTIAL = ['אין', 'תמ״א 38', 'פינוי-בינוי', 'זכויות בנייה', 'אחר'];
+const YN = v => v === true ? 'יש' : v === false ? 'אין' : '';
+const ynOf = v => v === 'יש' || v === 'כן' ? true : v === 'אין' || v === 'לא' ? false : null;
+async function portLoad() { const { data, error } = await sb.from('crm_portal_requests').select('*').order('created_at', { ascending: false }).limit(300); PORT = error ? [] : data; }
+const portOn = p => Object.keys(PORTALS).filter(k => p.portals?.[k]);
+const portLabel = p => { const o = portOn(p); return o.length === 2 ? 'יד2 + מדלן' : o.map(k => PORTALS[k]).join(''); };
+const portWhere = ks => ks.length === 2 ? 'ביד2 ובמדלן' : ks.map(k => 'ב' + PORTALS[k]).join('');
+const portBadge = p => portOn(p).length ? `<span class="b b-pt">${portLabel(p)}</span>` : '';
+const portOpen = id => PORT.find(r => r.property_id === id && r.status === 'pending');
+const exclValid = p => !!p.exclusive && (!p.exclUntil || String(p.exclUntil) >= todayISO());
+function portMissing(p) {
+  const L = p.listing || {}; const m = []; const need = (ok, label) => { if (!ok) m.push(label); };
+  const yn = v => typeof v === 'boolean';
+  need(p.title, 'כותרת'); need(p.hood, 'שכונה'); need(/\d/.test(p.address || ''), 'כתובת עם מספר בית');
+  need(p.price, 'מחיר'); need(p.rooms, 'חדרים'); need(p.sqm, 'גודל במ״ר');
+  need(p.floor != null && p.floor !== '', 'קומה'); need(p.total, 'קומות בבניין');
+  need(L.condition, 'מצב הנכס'); need(L.entry, 'תאריך כניסה');
+  need(yn(L.elevator), 'מעלית'); need(yn(L.mamad), 'ממ״ד'); need(yn(L.storage), 'מחסן');
+  need(L.parking != null && L.parking !== '', 'חניה'); need(yn(L.balcony), 'מרפסת');
+  if (L.balcony) { need(L.balconySqm, 'גודל המרפסת'); need(yn(L.sukkah), 'מרפסת סוכה כן/לא'); }
+  need(L.potential, 'פוטנציאל בנייה (או "אין")');
+  if (L.potential && L.potential !== 'אין') need(String(L.potentialNote || '').trim(), 'פירוט הפוטנציאל');
+  need(String(p.desc || '').trim().length >= 60, 'תיאור של 2–3 שורות לפחות');
+  need((p.photos || []).length >= 4, 'לפחות 4 תמונות');
+  return m;
+}
+function portFeatures(p) {
+  const L = p.listing || {}; const f = [];
+  if (L.balcony) f.push(`${L.sukkah ? 'מרפסת סוכה' : 'מרפסת'}${L.balconySqm ? ' ' + L.balconySqm + ' מ״ר' : ''}`);
+  if (L.elevator) f.push('מעלית'); if (L.mamad) f.push('ממ״ד'); if (L.storage) f.push('מחסן');
+  if (L.parking && L.parking !== '0') f.push(L.parking === '1' ? 'חניה' : `${L.parking} חניות`);
+  return f;
+}
+/* everything the Yad2 / Madlan form asks, in its order; the description also carries balcony and building potential */
+function portText(p) {
+  const L = p.listing || {}; const a = ag(p.owner) || {};
+  const m = String(p.address || '').trim().match(/^(.*?)\s*(\d+[א-ת]?)\s*$/); const street = m ? m[1] : p.address || '', num = m ? m[2] : '';
+  const feats = portFeatures(p); const pot = L.potential && L.potential !== 'אין' ? `פוטנציאל: ${L.potential}${L.potentialNote ? ' – ' + L.potentialNote : ''}` : '';
+  const desc = [String(p.desc || '').trim(), feats.length ? 'בנכס: ' + feats.join(', ') + '.' : '', pot].filter(Boolean).join('\n');
+  const rows = [['עסקה', p.deal || 'מכירה'], ['סוג נכס', p.type], ['עיר', 'ירושלים'], ['שכונה', p.hood], ['רחוב', street], ['מספר בית', num],
+    ['קומה', p.floor != null && p.floor !== '' ? p.floor : ''], ['קומות בבניין', p.total], ['חדרים', p.rooms], ['גודל (מ״ר)', p.sqm], ['מצב הנכס', L.condition],
+    ['מעלית', YN(L.elevator)], ['ממ״ד', YN(L.mamad)], ['מחסן', YN(L.storage)], ['חניה', L.parking === '0' ? 'אין' : L.parking || ''],
+    ['מרפסת', L.balcony ? [L.sukkah ? 'סוכה' : '', L.balconySqm ? L.balconySqm + ' מ״ר' : ''].filter(Boolean).join(', ') || 'יש' : L.balcony === false ? 'אין' : ''],
+    ['כניסה', L.entry], ['מחיר (₪)', p.price || ''], ['איש קשר', [a.name, a.phone].filter(Boolean).join(' · ')], ['רישיון תיווך', a.license || '']];
+  return { rows: rows.map(([k, v]) => [k, v == null ? '' : String(v)]), desc };
+}
+function portFields(p) {
+  const L = p.listing || {}; const ynSel = (n, v, o = ['יש', 'אין']) => `<select name="${n}"><option value="">—</option>${o.map(x => `<option ${YN(v) === x || (v === true && x === 'כן') || (v === false && x === 'לא') ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
+  return `<details class="full pfx" ${p.exclusive ? 'open' : ''}><summary>פרטים לפרסום ביד2 ובמדלן</summary><div class="form" style="margin-top:8px">
+   <label>קומות בבניין<input name="total" inputmode="numeric" value="${esc(p.total ?? '')}"></label>
+   <label>מצב הנכס<select name="L_condition"><option value="">—</option>${COND.map(x => `<option ${L.condition === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+   <label>כניסה<input name="L_entry" value="${esc(L.entry || '')}" placeholder="מיידית / גמיש / 1.3.2027"></label>
+   <label>חניה<select name="L_parking"><option value="">—</option>${[['0', 'אין'], ['1', '1'], ['2', '2'], ['3', '3 ומעלה']].map(([v, l]) => `<option value="${v}" ${L.parking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+   <label>מעלית${ynSel('L_elevator', L.elevator)}</label><label>ממ״ד${ynSel('L_mamad', L.mamad)}</label><label>מחסן${ynSel('L_storage', L.storage)}</label>
+   <label>מרפסת${ynSel('L_balcony', L.balcony)}</label>
+   <label>גודל המרפסת (מ״ר)<input name="L_balconySqm" inputmode="numeric" value="${esc(L.balconySqm || '')}"></label>
+   <label>מרפסת סוכה${ynSel('L_sukkah', L.sukkah, ['כן', 'לא'])}</label>
+   <label>פוטנציאל בנייה<select name="L_potential"><option value="">—</option>${POTENTIAL.map(x => `<option ${L.potential === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+   <label>פירוט הפוטנציאל<input name="L_potentialNote" value="${esc(L.potentialNote || '')}" placeholder="שלב, יזם, היתר…"></label>
+   <p class="note full" style="margin:0">הפרטים האלה נדרשים כדי לבקש פרסום. המרפסת והפוטנציאל ייכנסו גם לטקסט של המודעה.</p></div></details>`;
+}
+function portRead(d) {
+  return { total: d.total ? +String(d.total).replace(/\D/g, '') || null : null,
+    listing: { condition: d.L_condition || '', entry: (d.L_entry || '').trim(), parking: d.L_parking || '', elevator: ynOf(d.L_elevator), mamad: ynOf(d.L_mamad), storage: ynOf(d.L_storage),
+      balcony: ynOf(d.L_balcony), balconySqm: (d.L_balconySqm || '').replace(/[^\d.]/g, ''), sukkah: ynOf(d.L_sukkah), potential: d.L_potential || '', potentialNote: (d.L_potentialNote || '').trim() } };
+}
+function portBox(p) {
+  const on = portOn(p), open = portOpen(p.id), ed = canEdit(p);
+  if (!on.length && !open && !ed && !portAdmin()) return '';
+  const miss = portMissing(p);
+  const st = on.length ? `מפורסם ${portWhere(on)}` : open ? `ממתין להעלאה ${portWhere(open.portals)} – רן יעלה` : 'לא מפורסם ביד2 ובמדלן';
+  const links = on.filter(k => p.portals[k]?.url).map(k => `<a class="btn sm" href="${esc(p.portals[k].url)}" target="_blank" rel="noopener">למודעה ב${PORTALS[k]}</a>`).join('');
+  const act = portAdmin() ? `<button class="btn sm pri" data-portpub="${esc(p.id)}">${on.length ? 'עדכון / הורדה' : 'העלאה'}</button>`
+    : open ? (open.agent_key === me ? `<button class="btn sm q" data-portcancel="${open.id}">ביטול הבקשה</button>` : '')
+    : ed && on.length < 2 ? `<button class="btn sm" data-portreq="${esc(p.id)}">בקשה לפרסום</button>` : '';
+  const hint = !portAdmin() && ed && !open && on.length < 2 ? (!exclValid(p) ? 'בקשה אפשרית רק לנכס בבלעדיות בתוקף.' : miss.length ? `חסרים ${miss.length} פרטים לבקשה.` : '') : '';
+  return `<div class="box"><div class="row"><div class="grow"><b>יד2 ומדלן</b><div class="note">${esc(st)}${hint ? ' · ' + esc(hint) : ''}</div></div>${act}</div>${links ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${links}</div>` : ''}</div>`;
+}
+function portReqSheet(id) {
+  const p = props[id]; const miss = portMissing(p); const open = portOpen(id);
+  const mineOpen = PORT.filter(r => r.agent_key === me && r.status === 'pending');
+  const rules = [[exclValid(p), p.exclusive ? 'הבלעדיות הסתיימה – צריך לחדש אותה (ולעדכן את התאריך בנכס)' : 'אפשר לבקש רק לנכס בבלעדיות של המשרד'],
+    [!open, 'כבר יש בקשה פתוחה לנכס הזה'], [mineOpen.length < PORT_MAX, `יש לך כבר ${PORT_MAX} בקשות פתוחות – אפשר לשלוח חדשה אחרי שרן יטפל באחת`],
+    [!miss.length, 'חסר: ' + miss.join(', ')]];
+  const bad = rules.filter(r => !r[0]);
+  sheet(`<div class="sh"><h2>בקשה לפרסום ביד2 ובמדלן</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <p class="note" style="margin-top:0">רן מעלה את המודעות בחשבון של המשרד. הבקשה נשלחת רק כשהנכס בבלעדיות וכל הפרטים מלאים.</p>
+   <div class="rows">${bad.length ? bad.map(([, t]) => `<div class="mrow"><span class="grow" style="color:#9b1c1c">✗ ${esc(t)}</span></div>`).join('') : '<div class="mrow"><span class="grow">✓ הכל מוכן</span></div>'}</div>
+   ${miss.length && canEdit(p) ? `<p><button class="btn" data-a="edit" data-id="${esc(id)}">${ic('edit')}השלמת הפרטים</button></p>` : ''}
+   <form id="portform" class="form" style="margin-top:12px">
+    <div class="full" style="display:flex;gap:16px">${Object.entries(PORTALS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="portals" value="${k}" ${p.portals?.[k] ? 'disabled' : 'checked'}>${l}${p.portals?.[k] ? ' (כבר שם)' : ''}</label>`).join('')}</div>
+    <label class="full">הערה לרן (לא חובה)<input name="note" placeholder="למשל: הבעלים מבקש להעלות עד יום ראשון"></label>
+    <div class="full"><button class="btn pri" type="submit" ${bad.length ? 'disabled' : ''}>שליחת בקשה</button></div></form></div>`);
+  $('#sheet').dataset.portid = id;
+}
+function portPubSheet(id, rid) {
+  const p = props[id]; const r = rid ? PORT.find(x => x.id === rid) : portOpen(id); const miss = portMissing(p); const t = portText(p);
+  PC = [...t.rows.map(x => x[1]), t.desc, t.rows.filter(x => x[1]).map(x => x[0] + ': ' + x[1]).join('\n') + '\n\n' + t.desc];
+  const want = k => p.portals?.[k] || (r ? r.portals.includes(k) : false);
+  sheet(`<div class="sh"><h2>${esc(p.title)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <p class="note" style="margin-top:0">${esc(ag(p.owner)?.name || '')}${r ? ` · ביקש ${portWhere(r.portals)} ב-${esc(dmy(r.created_at))}${r.note ? ' · ' + esc(r.note) : ''}` : ''}</p>
+   ${miss.length ? `<div class="crumb"><span>חסר: ${esc(miss.join(', '))}</span></div>` : ''}
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><button class="btn pri" data-copyk="${PC.length - 1}">${ic('copy')}העתקת הכל</button><button class="btn" data-portzip="${esc(id)}">${ic('cam')}הורדת ${(p.photos || []).length} תמונות</button>
+    <a class="btn" href="https://www.yad2.co.il/" target="_blank" rel="noopener">יד2</a><a class="btn" href="https://www.madlan.co.il/" target="_blank" rel="noopener">מדלן</a></div>
+   <div class="box"><div class="rows">${t.rows.map(([k, v], i) => `<div class="mrow"><span class="meta" style="min-width:96px">${esc(k)}</span><b class="grow">${esc(v) || '<span style="color:#9b1c1c">חסר</span>'}</b>${v ? `<button class="btn sm q" data-copyk="${i}" aria-label="העתקת ${esc(k)}">${ic('copy')}</button>` : ''}</div>`).join('')}</div>
+    <h3 style="margin-top:12px">תיאור למודעה</h3><p class="desc">${esc(t.desc)}</p><button class="btn sm" data-copyk="${t.rows.length}">${ic('copy')}העתקת התיאור</button></div>
+   <form id="pubform" class="form">
+    ${Object.entries(PORTALS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="on_${k}" ${want(k) ? 'checked' : ''}>עלה ל${l}</label><label>קישור למודעה ב${l} (לא חובה)<input name="url_${k}" dir="ltr" inputmode="url" value="${esc(p.portals?.[k]?.url || '')}"></label>`).join('')}
+    <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit">שמירה</button>${r ? `<button class="btn q" type="button" data-portno="${r.id}">לא להעלות</button>` : ''}</div></form>
+   <p class="note">אחרי השמירה הסוכן רואה שהנכס עלה, ובכרטיס הנכס מופיעה התווית.</p></div>`);
+  const s = $('#sheet'); s.dataset.portid = id; s.dataset.rid = r?.id || '';
+}
+async function portZip(id) {
+  const p = props[id]; if (!(p.photos || []).length) return toast('אין תמונות'); toast('מכין את התמונות…');
+  const { default: JSZip } = await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm');
+  const z = new JSZip();
+  for (const [i, s] of p.photos.entries()) {
+    const r = await fetch('https://wsrv.nl/?url=' + encodeURIComponent(purl(s)) + '&w=1920&h=1920&fit=inside&we&output=jpg&q=86');
+    if (r.ok) z.file(String(i + 1).padStart(2, '0') + '.jpg', await r.blob());
+  }
+  const b = await z.generateAsync({ type: 'blob' }); const l = document.createElement('a');
+  l.href = URL.createObjectURL(b); l.download = (String(p.title || 'נכס').replace(/[^\p{L}\d ]+/gu, '').trim().slice(0, 40) || 'נכס') + '.zip';
+  document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 30000);
+}
+function portStrip() {
+  if (TV.as) return '';
+  if (portAdmin()) { const n = PORT.filter(r => r.status === 'pending' && props[r.property_id]).length; return n ? `<button class="strip gold" data-tab="portals"><span><b>יד2 ומדלן:</b> ${n === 1 ? 'בקשה אחת מחכה' : n + ' בקשות מחכות'} להעלאה</span><span>›</span></button>` : ''; }
+  return PORT.filter(r => r.agent_key === me && ['published', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3 && props[r.property_id])
+    .map(r => `<button class="strip" data-open="${esc(r.property_id)}"><span>${r.status === 'published' ? '✓ ' : ''}${esc(props[r.property_id].title)} – <b>${r.status === 'published' ? 'עלה ' + portWhere(r.portals) : 'לא יעלה'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('');
+}
+function viewPortals() {
+  const pend = PORT.filter(r => r.status === 'pending' && props[r.property_id]);
+  const live = all().filter(p => portOn(p).length).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  const done = PORT.filter(r => r.status !== 'pending' && props[r.property_id]).slice(0, 20);
+  const ST = { published: 'עלה', rejected: 'לא אושר', cancelled: 'בוטל' };
+  const th = p => p.photos?.[0] ? `<img class="pt-th" src="${esc(thumb(p.photos[0], 160))}" alt="">` : '';
+  return `${back('today', 'היום')}<h2 class="vt">יד2 ומדלן</h2>
+  <div class="crumb"><span>סוכנים יכולים לבקש רק לנכס בבלעדיות שכל הפרטים שלו מלאים, ועד ${PORT_MAX} בקשות פתוחות לכל סוכן. מסמנים "עלה" אחרי ההעלאה, והסוכן רואה את זה.</span></div>
+  <section class="sec"><h3>ממתינות להעלאה${pend.length ? ` <i>${pend.length}</i>` : ''}</h3><div class="rows">${pend.length ? pend.map(r => { const p = props[r.property_id]; return `<div class="mrow">${th(p)}<div class="grow"><b>${esc(p.title)}</b><div class="meta">${esc(ag(r.agent_key)?.name || r.agent_key)} · ${esc(dmy(r.created_at))} · ${r.portals.map(k => PORTALS[k]).join(' + ')}</div>${r.note ? `<div class="meta">הערה: ${esc(r.note)}</div>` : ''}</div><button class="btn sm pri" data-portpub="${esc(p.id)}" data-rid="${r.id}">להעלאה</button></div>`; }).join('') : '<div class="mrow"><span class="meta">אין בקשות שמחכות.</span></div>'}</div></section>
+  <section class="sec"><h3>מפורסמים עכשיו${live.length ? ` <i>${live.length}</i>` : ''}</h3><div class="rows">${live.length ? live.map(p => `<div class="mrow" data-portpub="${esc(p.id)}">${th(p)}<div class="grow"><b>${esc(p.title)}</b><div class="meta">${portLabel(p)} · ${esc(ag(p.owner)?.name || '')}</div></div><span class="chev">›</span></div>`).join('') : '<div class="mrow"><span class="meta">עוד אין.</span></div>'}</div></section>
+  ${done.length ? `<section class="sec"><h3>היסטוריה</h3><div class="rows">${done.map(r => `<div class="mrow" data-open="${esc(r.property_id)}"><div class="grow"><b>${esc(props[r.property_id].title)}</b><div class="meta">${esc(ag(r.agent_key)?.name || '')} · ${ST[r.status] || r.status}${r.reject_reason ? ': ' + esc(r.reject_reason) : ''} · ${esc(dmy(r.decided_at || r.created_at))}</div></div></div>`).join('')}</div></section>` : ''}`;
+}
+
 /* ---------- "היום": daily work for each agent ---------- */
 // Follow-up plans: a sequence of tasks that starts when a client is added, after a viewing, or to revive a quiet client.
 const PLANS = {
@@ -1054,6 +1207,7 @@ function viewToday() {
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
   <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
   ${prStrip()}
+  ${portStrip()}
   ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
   ${idle ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ${idle} ${idle === 1 ? 'סוכן בלי פעילות' : 'סוכנים בלי פעילות'} השבוע</span><span>›</span></button>` : ''}
   ${gapStrip()}
@@ -1138,7 +1292,7 @@ function rebuildMsg() {
 }
 /* Navigation that the phone's back gesture / back button understands: an open sheet and an inner screen
    (inbox, recruit, team, print) each add a history entry, so "back" closes the sheet or returns to the main tab. */
-const SUB = { inbox: 'props', recruit: 'market', team: 'today', print: 'today' };
+const SUB = { inbox: 'props', recruit: 'market', team: 'today', print: 'today', portals: 'today' };
 const NAV = { sheet: false, skip: 0, q: [] };
 /* own history entries: pushes wait while a "back" we started is still in flight, so entries never get mixed up */
 function navPush(k) { if (NAV.skip) NAV.q.push(k); else history.pushState({ k }, ''); }
@@ -1193,7 +1347,7 @@ function render() {
   const on = SUB[tab] || tab;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${on === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
-  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint }[tab]();
+  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint, portals: viewPortals }[tab]();
   $('#app').classList.toggle('slim', tab !== 'props');
   $('#fab').style.display = tab === 'props' ? '' : 'none'; selbar();
 }
@@ -1234,6 +1388,12 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-pedit]'))) { if (props[t.dataset.pedit]) editSheet(t.dataset.pedit); return; }
     if ((t = q('[data-gskip]'))) { const [k, g] = t.dataset.gskip.split('|'); const a = ag(k); const next = [...new Set([...(a.gapsSkip || []), g])]; const { error } = await sb.from('crm_profiles').update({ gaps_skip: next }).eq('key', k); if (error) throw error; a.gapsSkip = next; toast('סומן כלא רלוונטי'); render(); return; }
     if ((t = q('[data-gunskip]'))) { const a = ag(t.dataset.gunskip); const { error } = await sb.from('crm_profiles').update({ gaps_skip: [] }).eq('key', a.id); if (error) throw error; a.gapsSkip = []; render(); return; }
+    if ((t = q('[data-portreq]'))) { portReqSheet(t.dataset.portreq); return; }
+    if ((t = q('[data-portpub]'))) { if (portAdmin()) portPubSheet(t.dataset.portpub, t.dataset.rid); return; }
+    if ((t = q('[data-copyk]'))) { const v = PC[+t.dataset.copyk] ?? ''; navigator.clipboard?.writeText(v).then(() => toast('הועתק')).catch(() => toast('ההעתקה נחסמה')); return; }
+    if ((t = q('[data-portzip]'))) { await portZip(t.dataset.portzip); return; }
+    if ((t = q('[data-portno]'))) { const why = prompt('למה לא? (הסוכן יראה את זה, לא חובה)', ''); if (why === null) return; const { error } = await sb.from('crm_portal_requests').update({ status: 'rejected', reject_reason: why || null, decided_by: me, decided_at: new Date().toISOString() }).eq('id', t.dataset.portno); if (error) throw error; await portLoad(); closeSheet(); render(); toast('נרשם'); return; }
+    if ((t = q('[data-portcancel]'))) { const r = PORT.find(x => x.id === t.dataset.portcancel); const { error } = await sb.from('crm_portal_requests').update({ status: 'cancelled' }).eq('id', r.id); if (error) throw error; await portLoad(); detail(r.property_id); render(); toast('הבקשה בוטלה'); return; }
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
     if ((t = q('[data-tab]'))) { goTab(t.dataset.tab); return; }
@@ -1350,6 +1510,20 @@ document.addEventListener('submit', async e => {
       toast(isAdmin() ? 'נשמר – אפשר לאשר במסך אישורי הדפסה' : 'נשלח למנהל לאישור ✓');
       return;
     }
+    if (f.id === 'portform') {
+      const id = s.dataset.portid; const portals = new FormData(f).getAll('portals'); if (!portals.length) return toast('צריך לבחור יד2 או מדלן');
+      const { data, error } = await sb.from('crm_portal_requests').insert({ property_id: id, agent_key: me, portals, note: f.elements.note.value.trim() || null }).select().single(); if (error) throw error;
+      PORT.unshift(data); detail(id); render(); toast('הבקשה נשלחה לרן ✓'); return;
+    }
+    if (f.id === 'pubform') {
+      const id = s.dataset.portid, rid = s.dataset.rid, p = props[id], now = new Date().toISOString(); const portals = {};
+      for (const k of Object.keys(PORTALS)) if (f.elements['on_' + k].checked) portals[k] = { url: f.elements['url_' + k].value.trim() || null, at: p.portals?.[k]?.at || now };
+      if (rid && !Object.keys(portals).length) return toast('לסמן איפה עלה, או "לא להעלות"');
+      const { data, error } = await sb.from('crm_properties').update({ portals }).eq('id', id).select().single(); if (error) throw error;
+      props[id] = { ...fromProp(data), priv: p.priv };
+      if (rid) { const r = await sb.from('crm_portal_requests').update({ status: 'published', decided_by: me, decided_at: now }).eq('id', rid); if (r.error) throw r.error; }
+      await portLoad(); closeSheet(); render(); toast(Object.keys(portals).length ? 'נשמר – עלה ' + portWhere(Object.keys(portals)) + ' ✓' : 'סומן כלא מפורסם'); return;
+    }
     if (f.id === 'logform') {
       const cid = s.dataset.lc, kind = s.dataset.lk, prop = f.elements.prop?.value || null, note = f.elements.note.value.trim();
       await logActivity(cid, kind, note, [], prop);
@@ -1390,7 +1564,7 @@ document.addEventListener('submit', async e => {
         const { error } = await sb.storage.from('property-photos').upload(path, x.blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw error; photos.push('sb:' + path);
       }
-      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
+      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
       await saveProp(p);
       if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
