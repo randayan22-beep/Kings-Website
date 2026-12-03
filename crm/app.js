@@ -870,6 +870,10 @@ async function prManualSheet(o) {
 /* ---------- Yad2 / Madlan: the agent fills the details and asks; only Ran publishes (the office account) ----------
    Filters before a request reaches Ran (also enforced in the database): exclusive and not expired, every detail
    Yad2/Madlan ask for is filled, one open request per property, at most PORT_MAX open requests per agent. */
+/* OFF until Ran opens accounts on the boards (Dec 4 2026: only Madlan so far). Everything stays in the code and the
+   database; turning it on = set PORTALS_ON to true. While off: no button, badge, strip, tab or edit fields, and saving
+   a property keeps its existing listing details / floors untouched. */
+const PORTALS_ON = false;
 let PORT = [], PC = [];
 const PORTALS = { yad2: 'יד2', madlan: 'מדלן', komo: 'קומו', homeless: 'הומלס', onmap: 'onmap', janglo: 'Janglo' };
 const PORTAL_URL = { yad2: 'https://www.yad2.co.il/', madlan: 'https://www.madlan.co.il/', komo: 'https://www.komo.co.il/', homeless: 'https://www.homeless.co.il/', onmap: 'https://www.onmap.co.il/', janglo: 'https://www.janglo.net/' };
@@ -881,11 +885,11 @@ const COND = ['חדש מקבלן', 'חדש (עד 10 שנים)', 'משופץ', '�
 const POTENTIAL = ['אין', 'תמ״א 38', 'פינוי-בינוי', 'זכויות בנייה', 'אחר'];
 const YN = v => v === true ? 'יש' : v === false ? 'אין' : '';
 const ynOf = v => v === 'יש' || v === 'כן' ? true : v === 'אין' || v === 'לא' ? false : null;
-async function portLoad() { const { data, error } = await sb.from('crm_portal_requests').select('*').order('created_at', { ascending: false }).limit(300); PORT = error ? [] : data; }
+async function portLoad() { if (!PORTALS_ON) { PORT = []; return; } const { data, error } = await sb.from('crm_portal_requests').select('*').order('created_at', { ascending: false }).limit(300); PORT = error ? [] : data; }
 const portOn = p => Object.keys(PORTALS).filter(k => p.portals?.[k]);
 const portLabel = p => { const o = portOn(p); return o.length > 3 ? o.slice(0, 2).map(k => PORTALS[k]).join(' + ') + ` +${o.length - 2}` : o.map(k => PORTALS[k]).join(' + '); };
 const portWhere = ks => { const w = ks.map(bIn); return w.length > 1 ? w.slice(0, -1).join(', ') + ' ו' + w[w.length - 1] : w[0] || ''; };
-const portBadge = p => portOn(p).length ? `<span class="b b-pt">${portLabel(p)}</span>` : '';
+const portBadge = p => PORTALS_ON && portOn(p).length ? `<span class="b b-pt">${portLabel(p)}</span>` : '';
 const portOpen = id => PORT.find(r => r.property_id === id && r.status === 'pending');
 const exclValid = p => !!p.exclusive && (!p.exclUntil || String(p.exclUntil) >= todayISO());
 function portMissing(p) {
@@ -925,6 +929,7 @@ function portText(p) {
   return { rows: rows.map(([k, v]) => [k, v == null ? '' : String(v)]), desc };
 }
 function portFields(p) {
+  if (!PORTALS_ON) return '';
   const L = p.listing || {}; const ynSel = (n, v, o = ['יש', 'אין']) => `<select name="${n}"><option value="">—</option>${o.map(x => `<option ${YN(v) === x || (v === true && x === 'כן') || (v === false && x === 'לא') ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
   return `<details class="full pfx" ${p.exclusive ? 'open' : ''}><summary>פרטים לפרסום ביד2 ובמדלן</summary><div class="form" style="margin-top:8px">
    <label>קומות בבניין<input name="total" inputmode="numeric" value="${esc(p.total ?? '')}"></label>
@@ -940,12 +945,14 @@ function portFields(p) {
    <p class="note full" style="margin:0">הפרטים האלה נדרשים כדי לבקש פרסום. המרפסת והפוטנציאל ייכנסו גם לטקסט של המודעה.</p></div></details>`;
 }
 function portRead(d, old = {}) {
+  if (!PORTALS_ON) return { total: old.total ?? null, listing: old.listing || {} };
   const L0 = old.listing || {};
   return { total: d.total ? +String(d.total).replace(/\D/g, '') || null : null,
     listing: { ...(old.listing || {}), condition: d.L_condition || '', entry: (d.L_entry || '').trim(), parking: d.L_parking || '', elevator: ynOf(d.L_elevator), mamad: ynOf(d.L_mamad), storage: ynOf(d.L_storage),
       balcony: ynOf(d.L_balcony), balconySqm: (d.L_balconySqm || '').replace(/[^\d.]/g, ''), sukkah: ynOf(d.L_sukkah), potential: d.L_potential || '', potentialNote: (d.L_potentialNote || '').trim(), descEn: d.desc === old.desc && d.L_potentialNote === L0.potentialNote ? L0.descEn || '' : '' } };
 }
 function portBox(p) {
+  if (!PORTALS_ON) return '';
   const on = portOn(p), open = portOpen(p.id), ed = canEdit(p);
   if (!on.length && !open && !ed && !portAdmin()) return '';
   const miss = portMissing(p);
@@ -1023,12 +1030,13 @@ async function portZip(id) {
   document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 30000);
 }
 function portStrip() {
-  if (TV.as) return '';
+  if (!PORTALS_ON || TV.as) return '';
   if (portAdmin()) { const n = PORT.filter(r => r.status === 'pending' && props[r.property_id]).length; return n ? `<button class="strip gold" data-tab="portals"><span><b>פרסום בלוחות:</b> ${n === 1 ? 'בקשה אחת מחכה' : n + ' בקשות מחכות'} להעלאה</span><span>›</span></button>` : ''; }
   return PORT.filter(r => r.agent_key === me && ['published', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3 && props[r.property_id])
     .map(r => `<button class="strip" data-open="${esc(r.property_id)}"><span>${r.status === 'published' ? '✓ ' : ''}${esc(props[r.property_id].title)} – <b>${r.status === 'published' ? 'עלה ' + portWhere(r.portals) : 'לא יעלה'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('');
 }
 function viewPortals() {
+  if (!PORTALS_ON) return `${back('today', 'היום')}<p class="note">פרסום בלוחות עוד לא פעיל.</p>`;
   const pend = PORT.filter(r => r.status === 'pending' && props[r.property_id]);
   const live = all().filter(p => portOn(p).length).sort((a, b) => String(b.created).localeCompare(String(a.created)));
   const done = PORT.filter(r => r.status !== 'pending' && props[r.property_id]).slice(0, 20);
