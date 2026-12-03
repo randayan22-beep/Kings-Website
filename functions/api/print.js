@@ -42,7 +42,20 @@ async function assets(env, req) {
 }
 const finals = env => String(env.PRINT_FINAL || 'ran').split(',').map(s => s.trim()).filter(Boolean);
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
-const fileName = r => r.kind === 'sign' ? `sign-${r.variant}-${r.size}-${slug(r.details?.name_en)}.pdf` : `business-cards-${r.variant === 'modern' ? 'new-' : ''}${slug(r.details?.name_en)}.pdf`;
+const fileName = r => ({
+  sign: () => `sign-${r.variant}-${r.size}-${slug(r.details?.name_en)}.pdf`,
+  card: () => `business-cards-${r.variant === 'modern' ? 'new-' : ''}${slug(r.details?.name_en)}.pdf`,
+  flyer: () => `flyer-a5-${slug(r.details?.name_en)}-${String(r.id || '').slice(0, 6)}.pdf`,
+  rollup: () => `rollup-open-house-${slug(r.details?.name_en)}.pdf`,
+}[r.kind] || (() => 'print.pdf'))();
+/* property photos for flyers, cropped to the slot at 300 dpi by wsrv.nl (any https source, output JPEG) */
+async function getImg(u, b) {
+  if (!/^https:\/\//.test(u)) return null;
+  const W = Math.round(b.w / 25.4 * 300), H = Math.round(b.h / 25.4 * 300);
+  const r = await fetch(`https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${W}&h=${H}&fit=cover&a=attention&output=jpg&q=88`);
+  if (!r.ok || !/jpe?g/.test(r.headers.get('content-type') || '')) return null;
+  return new Uint8Array(await r.arrayBuffer());
+}
 
 function orderText(rows, names, me) {
   const line = r => {
@@ -51,6 +64,8 @@ function orderText(rows, names, me) {
       const [w, h] = r.size.split('x');
       return `${r.qty} שמשוניות בגודל ${w} על ${h}${r.details?.rings === false ? '' : ' עם טבעות'} – ${r.variant === 'rent' ? 'FOR RENT (להשכרה)' : 'FOR SALE (למכירה)'} – ${who}`;
     }
+    if (r.kind === 'flyer') return `${r.qty} פליירים A5 צבעוניים, צד אחד – ${r.details?.title || ''} – ${who}`;
+    if (r.kind === 'rollup') return `${r.qty === 1 ? 'רול-אפ אחד' : r.qty + ' רול-אפים'} 85×200 ס״מ כולל מתקן – "בית פתוח" – ${who}`;
     return `${r.qty} כרטיסי ביקור 9×5 ס״מ, דו-צדדיים – ${who}`;
   };
   const single = rows.length === 1;
@@ -62,7 +77,8 @@ function orderText(rows, names, me) {
     '', 'תודה,', `${String(me.full_name || '').split(' ')[0]} – ${OFFICE.name}`, fmtPhone(me.phone).replace(/-/g, ''),
   ].join('\n');
   const kinds = new Set(rows.map(r => r.kind));
-  const subject = `הזמנת ${kinds.size > 1 ? 'שמשוניות וכרטיסי ביקור' : kinds.has('sign') ? 'שמשוניות' : 'כרטיסי ביקור'} – ${OFFICE.name}`;
+  const L = { sign: 'שמשוניות', card: 'כרטיסי ביקור', flyer: 'פליירים', rollup: 'רול-אפ' }; const ks = [...kinds].map(k => L[k]);
+  const subject = `הזמנת ${ks.length > 1 ? ks.slice(0, -1).join(', ') + ' ו' + ks[ks.length - 1] : ks[0]} – ${OFFICE.name}`;
   return { subject, body };
 }
 
@@ -73,7 +89,7 @@ export async function onRequestGet({ request, env }) {
   const id = u.searchParams.get('id'); if (!/^[0-9a-f-]{36}$/.test(id || '')) return json({ error: 'bad_id' }, 400);
   const [r] = await me.db(`crm_print_requests?id=eq.${id}&select=*`); if (!r) return json({ error: 'not_found' }, 404);
   const { G, tpl } = await assets(env, request);
-  const pdf = await buildPdf(PDFLib, tpl, G, r);
+  const pdf = await buildPdf(PDFLib, tpl, G, r, getImg);
   return new Response(pdf, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${fileName(r)}"`, 'Cache-Control': 'no-store' } });
 }
 
@@ -99,7 +115,7 @@ export async function onRequestPost({ request, env }) {
   }
   const { G, tpl } = await assets(env, request);
   const attachments = [];
-  for (const r of rows) attachments.push({ name: fileName(r), type: 'application/pdf', bytes: await buildPdf(PDFLib, tpl, G, r) });
+  for (const r of rows) attachments.push({ name: fileName(r), type: 'application/pdf', bytes: await buildPdf(PDFLib, tpl, G, r, getImg) });
   const from = env.GMAIL_USER;
   try {
     const raw = mime({ fromName: `${me.full_name} – ${OFFICE.name}`, from, to: [to], cc, replyTo: from, subject, text: body, attachments });

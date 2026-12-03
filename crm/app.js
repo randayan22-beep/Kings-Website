@@ -699,7 +699,18 @@ function meSheet() {
 let PRN = [];
 const PR = { mod: null, G: null, kind: 'sign', variant: '', for: '', cfg: null, sending: false };
 const PR_ST = { pending: ['ממתין לאישור', 'b-st'], approved: ['אושר – לשליחה ידנית', 'b-ex'], sent: ['נשלח לדפוס', 'b-site'], rejected: ['לא אושר', 'b-off'], cancelled: ['בוטל', 'b-off'] };
-const PR_LBL = { name_he: 'שם בעברית', title: 'תפקיד (בעברית)', name_en: 'שם באנגלית', phone: 'טלפון', email: 'מייל', license: 'מספר רישיון תיווך' };
+const PR_LBL = { name_he: 'שם בעברית', title: 'תפקיד (בעברית)', name_en: 'שם באנגלית', phone: 'טלפון', email: 'מייל', license: 'מספר רישיון תיווך', hood: 'שכונה', price: 'מחיר כפי שיודפס', facts: 'פרטים בשורה אחת', desc: 'תיאור קצר (עד 3 שורות)' };
+const PR_KINDS = [['sign', 'שמשונית'], ['card', 'כרטיסים'], ['flyer', 'פלייר'], ['rollup', 'רול-אפ']];
+const PR_QTY = { card: [250, 500, 1000], flyer: [100, 250, 500, 1000], rollup: [1, 2] };
+/* flyer: text and photos taken from an office property */
+function prFromProp(p) {
+  if (!p) return {};
+  const facts = [p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', p.floor != null && p.floor !== '' && 'קומה ' + p.floor, p.deal === 'השכרה' ? 'להשכרה' : 'למכירה'].filter(Boolean).join(' · ');
+  return { hood: p.hood || '', title: p.title || '', price: p.price ? '₪' + Number(p.price).toLocaleString('en-US') : '', facts,
+    desc: String(p.desc || '').split(/\n+/).map(x => x.trim()).filter(Boolean).join(' · ').slice(0, 420), photos: (p.photos || []).slice(0, 3).map(purl) };
+}
+const prFlyerProps = k => all().filter(p => p.status !== 'נמכר' && (p.photos || []).length).sort((a, b) => (b.owner === k) - (a.owner === k) || String(b.created).localeCompare(String(a.created)));
+const prThumb = u => 'https://wsrv.nl/?url=' + encodeURIComponent(u) + '&w=700&output=jpg&q=70';
 async function prLoad() { const { data, error } = await sb.from('crm_print_requests').select('*').order('created_at', { ascending: false }).limit(300); PRN = error ? [] : data; }
 async function prAssets() {
   if (!PR.mod) { PR.mod = await import('./print-layout.js'); PR.G = await (await fetch(new URL('print/glyphs.json', import.meta.url))).json(); }
@@ -711,14 +722,21 @@ const prBg = n => new URL(`print/${n}.jpg`, import.meta.url).href;
 async function authHdr() { const { data: { session } } = await sb.auth.getSession(); return { Authorization: 'Bearer ' + session.access_token }; }
 function prDefaults(k, kind, variant) {
   const a = ag(k) || {}; const last = PRN.find(r => r.agent_key === k && r.kind === kind);
-  const base = { phone: PR.mod.fmtPhone(a.phone), name_en: a.nameEn || '', name_he: a.name || '', title: 'מומחה ויועץ נדל״ן', email: '', license: '' };
+  const base = { phone: PR.mod.fmtPhone(a.phone), name_en: a.nameEn || '', name_he: a.name || '', title: 'מומחה ויועץ נדל״ן', email: '', license: a.license || '' };
   const d = { ...base, ...(last?.details || {}) };
-  return kind === 'sign' ? { ...d, variant: variant || 'sale', size: '120x80', qty: 5, rings: true } : { ...d, variant: variant || 'classic', size: '90x50', qty: 500 };
+  if (kind === 'sign') return { ...d, variant: variant || 'sale', size: '120x80', qty: 5, rings: true };
+  if (kind === 'card') return { ...d, variant: variant || 'classic', size: '90x50', qty: 500 };
+  if (kind === 'rollup') return { ...d, variant: 'openhouse', size: '85x200', qty: 1 };
+  const prop = props[PR.prop] || prFlyerProps(k)[0]; PR.prop = prop?.id || '';
+  const fp = prFromProp(prop); if (!PR.photos || PR.photosFor !== PR.prop) { PR.photos = fp.photos || []; PR.photosFor = PR.prop; }
+  return { ...d, ...fp, photos: PR.photos, variant: 'a5', size: 'A5', qty: 250 };
 }
 function prDesc(r) {
+  if (r.kind === 'flyer') return `${r.qty} פליירים A5 – ${r.details?.title || ''}`;
+  if (r.kind === 'rollup') return `רול-אפ בית פתוח${r.qty > 1 ? ' ×' + r.qty : ''}`;
   return r.kind === 'sign' ? `${r.qty} שמשוניות ${r.size.replace('x', '×')}${r.details?.rings === false ? '' : ' עם טבעות'} · ${r.variant === 'rent' ? 'להשכרה' : 'למכירה'}` : `${r.qty} כרטיסי ביקור${r.variant === 'modern' ? ' (עיצוב חדש)' : ''}`;
 }
-function prSvg(kind, variant, vals) { const M = PR.mod; if (!M) return ''; const p = M.previewSvgs(PR.G, kind, variant, vals, prBg); return p.length > 1 ? `<div class="prcards">${p.join('')}</div>` : p[0]; }
+function prSvg(kind, variant, vals) { const M = PR.mod; if (!M) return ''; const p = M.previewSvgs(PR.G, kind, variant, { ...vals, photos: (vals.photos || []).map(prThumb) }, n => new URL('print/' + M.BG(n), import.meta.url).href); return p.length > 1 ? `<div class="prcards">${p.join('')}</div>` : p[0]; }
 const prLastDays = (k, kind) => { const r = PRN.find(x => x.agent_key === k && x.kind === kind && x.status === 'sent'); return r ? daysSince(r.sent_at || r.decided_at) : null; };
 async function printSheet(kind = PR.kind, forKey = PR.for || me, variant) {
   await prAssets(); PR.kind = kind; PR.for = forKey;
@@ -728,20 +746,25 @@ async function printSheet(kind = PR.kind, forKey = PR.for || me, variant) {
   const inp = n => `<label${n === 'title' ? '' : ''}>${PR_LBL[n]}<input name="${n}" value="${esc(d[n] || '')}"${['phone', 'name_en', 'email', 'license'].includes(n) ? ' dir="ltr"' : ''}${n === 'email' ? ' type="email"' : n === 'license' ? ' inputmode="numeric"' : ''}></label>`;
   const vseg = Object.entries(PR.mod.PRINT[kind].variants).map(([v, o]) => `<label class="segr"><input type="radio" name="variant" value="${v}" ${d.variant === v ? 'checked' : ''}><span>${o.label}</span></label>`).join('');
   sheet(`<div class="sh"><h2>הזמנת דפוס</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div class="seg">${[['sign', 'שמשוניות'], ['card', 'כרטיסי ביקור']].map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-prkind="${k}">${l}</button>`).join('')}</div>
+   <div class="seg">${PR_KINDS.map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-prkind="${k}">${l}</button>`).join('')}</div>
    ${open ? `<div class="crumb"><span>כבר יש ${forKey === me ? 'לך' : 'לסוכן'} בקשה שממתינה: ${esc(prDesc(open))}. אפשר לבטל אותה ולשלוח חדשה.</span></div>` : ''}
    ${ago !== null ? `<p class="note" style="margin:0 0 8px">הזמנה אחרונה נשלחה לפני ${ago} ימים.</p>` : ''}
    <div id="prprev" class="prprev ${kind}">${prSvg(kind, d.variant, d)}</div><p id="prwarn" class="note" style="color:#9b1c1c"></p>
    <form id="prform" class="form" data-kind="${kind}">
     ${isAdmin() ? `<label class="full">עבור<select name="for">${A.map(a => `<option value="${a.id}" ${a.id === forKey ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}
-    <div class="full"><div class="seg" style="margin:0">${vseg}</div></div>
-    ${kind === 'sign' ? `
+    ${Object.keys(PR.mod.PRINT[kind].variants).length > 1 ? `<div class="full"><div class="seg" style="margin:0">${vseg}</div></div>` : `<input type="hidden" name="variant" value="${d.variant}">`}
+    ${kind === 'flyer' ? `<label class="full">נכס<select name="prop">${prFlyerProps(forKey).map(p => `<option value="${esc(p.id)}" ${p.id === PR.prop ? 'selected' : ''}>${esc(p.title)}${p.owner !== forKey ? ' · ' + esc(ag(p.owner)?.name || '') : ''}</option>`).join('')}</select></label>
+     <div class="full prphotos"><span class="meta">תמונות (לחיצה בוחרת ומסדרת – עד 3, הראשונה גדולה):</span><div>${(props[PR.prop]?.photos || []).map(x => { const u = purl(x); const i = PR.photos.indexOf(u); return `<button type="button" class="prph ${i >= 0 ? 'on' : ''}" data-prph="${esc(u)}"><img src="${esc(thumb(x, 160))}" alt="">${i >= 0 ? `<i>${i + 1}</i>` : ''}</button>`; }).join('')}</div></div>
+     ${PR.mod.INPUTS['flyer/a5'].map(n => n === 'desc' ? `<label class="full">${PR_LBL.desc}<textarea name="desc" rows="3">${esc(d.desc || '')}</textarea></label>` : inp(n)).join('')}
+     <label>כמות<select name="qty">${PR_QTY.flyer.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label><input type="hidden" name="size" value="A5">`
+    : kind === 'rollup' ? `${PR.mod.INPUTS['rollup/openhouse'].map(inp).join('')}<label>כמות<select name="qty">${PR_QTY.rollup.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label><input type="hidden" name="size" value="85x200"><p class="note full" style="margin:0">רול-אפ 85×200 ס״מ כולל מתקן ותיק נשיאה.</p>`
+    : kind === 'sign' ? `
      <label>גודל<select name="size">${Object.entries(PR.mod.PRINT.sign.sizes).map(([v, o]) => `<option value="${v}">${o.label}</option>`).join('')}</select></label>
      <label>כמות<input name="qty" type="number" min="1" max="30" value="${d.qty}" inputmode="numeric"></label>
      <div id="prin" class="form full" style="margin:0">${PR.mod.INPUTS['sign/' + d.variant].map(inp).join('')}</div>
      <label class="full chk"><input type="checkbox" name="rings" ${d.rings === false ? '' : 'checked'}> עם טבעות לתלייה</label>`
     : `<div id="prin" class="form full" style="margin:0">${['name_he', 'title', 'name_en', 'phone', 'email', 'license'].map(n => `<div data-in="${n}" ${PR.mod.INPUTS['card/' + d.variant].includes(n) ? '' : 'hidden'}>${inp(n)}</div>`).join('')}</div>
-     <label>כמות<select name="qty">${[250, 500, 1000].map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
+     <label>כמות<select name="qty">${PR_QTY.card.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     <label class="full">הערה למנהל (לא חובה)<input name="note" placeholder="למשל: למה צריך עכשיו"></label>
     <div class="full"><button class="btn pri" type="submit" ${open ? 'disabled' : ''}>שליחה לאישור</button></div></form>
    <p class="note">אחרי אישור ההזמנה נשלחת לשלטי המעצב עם קובץ PDF מוכן להדפסה.</p>
@@ -753,7 +776,8 @@ function prVals(f) {
   const keys = PR.mod.INPUTS[kind + '/' + variant]; const details = {};
   for (const k of keys) details[k] = (d[k] || '').trim();
   if (kind === 'sign') details.rings = !!f.elements.rings?.checked;
-  return { kind, variant, size: d.size || '90x50', qty: Math.max(1, +d.qty || 1), details, note: d.note?.trim() || null, agent_key: d.for || me };
+  if (kind === 'flyer') details.photos = [...(PR.photos || [])];
+  return { kind, variant, size: d.size || '90x50', qty: Math.max(1, +d.qty || 1), details, note: d.note?.trim() || null, agent_key: d.for || me, property_id: kind === 'flyer' ? (d.prop || null) : null };
 }
 function prPreview() {
   const f = $('#prform'); if (!f || !PR.mod) return; const v = prVals(f);
@@ -1071,7 +1095,7 @@ async function boot() {
   if (!session) return loginSheet();
   const { data: prof, error } = await sb.from('crm_profiles').select('*').order('full_name');
   if (error) return loginSheet('שגיאה בטעינה: ' + error.message);
-  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
+  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
   meRow = A.find(a => a.uid === session.user.id);
   if (!meRow) { await sb.auth.signOut(); return loginSheet('החשבון לא מקושר לסוכן פעיל. פנו למנהל.'); }
   me = meRow.id; localStorage.setItem('kcrm-last', me);
@@ -1112,6 +1136,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
     if ((t = q('[data-prkind]'))) { const f = $('#prform'); await printSheet(t.dataset.prkind, f?.elements.for?.value || PR.for || me); return; }
+    if ((t = q('[data-prph]'))) { const u = t.dataset.prph; const i = PR.photos.indexOf(u); if (i >= 0) PR.photos.splice(i, 1); else if (PR.photos.length < 3) PR.photos.push(u); else return toast('עד 3 תמונות'); const f = $('#prform'); const keep = Object.fromEntries(new FormData(f)); await printSheet('flyer', keep.for || PR.for); const f2 = $('#prform'); for (const [k, v] of Object.entries(keep)) if (f2.elements[k] && !['prop', 'for'].includes(k) && f2.elements[k].type !== 'radio') f2.elements[k].value = v; prPreview(); return; }
     if ((t = q('[data-pr1]'))) { await prFirstDecide(t.dataset.pr1, 'approved'); toast('אושר – עבר לרן'); return; }
     if ((t = q('[data-prundo]'))) { await prFirstDecide(t.dataset.prundo, null); return; }
     if ((t = q('[data-prok]'))) { await prApprove([t.dataset.prok]); return; }
@@ -1166,6 +1191,7 @@ document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
+    if (t.name === 'prop' && t.closest('#prform')) { PR.prop = t.value; PR.photos = null; await printSheet('flyer', $('#prform').elements.for?.value || PR.for); return; }
     if (t.name === 'for' && t.closest('#prform')) { await printSheet($('#prform').dataset.kind, t.value, $('#prform').elements.variant.value); return; }
     if (t.closest?.('#prform')) { prPreview(); return; }
         if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
@@ -1193,7 +1219,8 @@ document.addEventListener('submit', async e => {
     if (f.id === 'prform') {
       const v = prVals(f); const d = v.details;
       if (PRN.some(r => r.agent_key === v.agent_key && r.kind === v.kind && r.status === 'pending')) return toast('כבר יש בקשה שממתינה');
-      const empty = Object.keys(d).filter(k => k !== 'rings' && k !== 'license' && !String(d[k]).trim());
+      const empty = Object.keys(d).filter(k => !['rings', 'license', 'photos', 'desc', 'hood', 'facts'].includes(k) && !String(d[k]).trim());
+      if (v.kind === 'flyer' && !d.photos.length) return toast('צריך לבחור לפחות תמונה אחת');
       if (empty.length) return toast('חסר: ' + empty.map(k => PR_LBL[k]).join(', '));
       const { data, error } = await sb.from('crm_print_requests').insert(v).select().single(); if (error) throw error;
       PRN.unshift(data); closeSheet(); render();

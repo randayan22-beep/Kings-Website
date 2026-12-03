@@ -46,18 +46,48 @@ export const PRINT = {
       ] },
     },
   },
+  flyer: {
+    label: 'פליירים לנכס', w: 154, h: 216,
+    sizes: { A5: { k: 1, label: 'A5 (14.8×21 ס״מ)' } },
+    variants: { a5: { label: 'פלייר A5', pages: ['flyer'] } },
+    /* photo slots, drawn under the template (which is transparent there) */
+    images: [{ x: 0, y: 0, w: 154, h: 88.3 }, { x: 9, y: 161.8, w: 66.5, h: 24.4 }, { x: 78.5, y: 161.8, w: 66.5, h: 24.4 }],
+    fields: [
+      { k: 'hood', font: 'heb5', size: 4, x: 77, y: 98.6, align: 'c', maxW: 130, color: [0.85, 0.69, 0.3], rtl: true },
+      { k: 'title', font: 'heb7', size: 6.2, x: 77, y: 109.6, align: 'c', maxW: 136, color: WHITE, rtl: true },
+      { k: 'price', font: 'heb7', size: 9, x: 77, y: 127.4, align: 'c', maxW: 132, color: [0.11, 0.1, 0.1] },
+      { k: 'facts', font: 'heb4', size: 3.9, x: 77, y: 141, align: 'c', maxW: 136, color: CREAM, rtl: true },
+      { k: 'desc', font: 'heb4', size: 3.3, x: 77, y: 149.4, align: 'c', maxW: 134, color: [0.78, 0.75, 0.7], rtl: true, lines: 3, lh: 4.5 },
+      { k: 'name_en', font: 'mont6', size: 3.4, x: 74.6, y: 197.1, align: 'r', maxW: 60, color: WHITE },
+      { k: 'name_he', font: 'heb5', size: 3.8, x: 79.4, y: 197.3, align: 'l', maxW: 60, color: WHITE, rtl: true },
+      { k: 'phone', font: 'mont', size: 6.2, x: 77, y: 204.6, align: 'c', maxW: 120, color: [0.96, 0.77, 0.09] },
+    ],
+  },
+  rollup: {
+    label: 'רול-אפ', w: 850, h: 2000,
+    sizes: { '85x200': { k: 1, label: '85×200 ס״מ' } },
+    variants: { openhouse: { label: 'בית פתוח', pages: ['rollup'] } },
+    fields: [
+      { k: 'name_en', font: 'mont6', size: 44, x: 405, y: 1546, align: 'r', maxW: 330, color: WHITE },
+      { k: 'name_he', font: 'heb5', size: 50, x: 446, y: 1548, align: 'l', maxW: 330, color: WHITE, rtl: true },
+      { k: 'phone', font: 'mont', size: 96, x: 425, y: 1668, align: 'c', maxW: 700, color: [0.96, 0.77, 0.09] },
+    ],
+  },
 };
 /* which inputs each design needs, in form order */
 export const INPUTS = {
   'sign/sale': ['phone', 'name_en'], 'sign/rent': ['phone', 'name_en'],
   'card/classic': ['name_he', 'title', 'name_en', 'phone', 'email', 'license'],
   'card/modern': ['name_he', 'title', 'name_en', 'phone'],
+  'flyer/a5': ['hood', 'title', 'price', 'facts', 'desc', 'name_he', 'name_en', 'phone'],
+  'rollup/openhouse': ['name_he', 'name_en', 'phone'],
 };
-export const TEMPLATES = ['sign-sale', 'sign-rent', 'card-front', 'card-back', 'cardc-1', 'cardc-2'];
+export const BG = n => n === 'flyer' ? 'flyer.png' : n + '.jpg';
+export const TEMPLATES = ['sign-sale', 'sign-rent', 'card-front', 'card-back', 'cardc-1', 'cardc-2', 'flyer', 'rollup'];
 
 export function spec(kind, variant) {
   const P = PRINT[kind]; const vk = P.variants[variant] ? variant : Object.keys(P.variants)[0]; const v = P.variants[vk];
-  return { ...P, variant: vk, pages: v.pages, fields: v.fields || P.fields };
+  return { ...P, variant: vk, pages: v.pages, fields: v.fields || P.fields, images: P.images || [] };
 }
 
 export const OFFICE = { name: 'המלכים רחביה נדל״ן', phone: '02-9998228', addr: 'המלך ג׳ורג׳ 52, ירושלים', web: 'www.kings-jerusalem.com' };
@@ -73,7 +103,7 @@ export function fmtPhone(p, style) {
 }
 
 /* Hebrew is drawn right to left: reverse the order of runs, keep Latin/number runs as they are. */
-const visual = s => (s.match(/[A-Za-z0-9.@\-+/:_]+|[^A-Za-z0-9.@\-+/:_]/g) || []).reverse().join('');
+const visual = s => (s.match(/[A-Za-z0-9@_%₪]+(?:[.,\-+/:][A-Za-z0-9@_%₪]+)*|./gu) || []).reverse().join('');
 const text = (f, vals) => {
   let t = String(vals[f.k] ?? '').trim().replace(/\s+/g, ' ');
   if (f.k === 'phone') t = fmtPhone(t, f.pfmt);
@@ -88,24 +118,40 @@ export function missing(G, kind, variant, vals) {
   return [...out];
 }
 
+/* word wrap in logical order; the last line gets "…" when the text is longer */
+function wrap(font, t, maxU, max) {
+  const wd = w => [...w].reduce((a, ch) => a + (font.g[ch] ? font.g[ch][0] : font.space), 0);
+  const out = []; let cur = '';
+  for (const w of t.split(' ')) {
+    const nx = cur ? cur + ' ' + w : w;
+    if (wd(nx) <= maxU || !cur) cur = nx; else { out.push(cur); cur = w; }
+    if (out.length === max) break;
+  }
+  if (out.length < max && cur) out.push(cur);
+  if (out.length === max && out.join(' ').length < t.length) { let l = out[max - 1]; while (l && wd(l + '…') > maxU) l = l.slice(0, -1); out[max - 1] = l.replace(/\s+\S*$/, '') + '…'; }
+  return out;
+}
+
 /* → [{ d, x, y, s, c }]: path d at origin (x, y) mm, scaled by s mm per unit, colour c (0–1 rgb). Glyph origins are on the baseline. */
 export function layout(G, kind, variant, vals, page = 0) {
   const items = [];
   for (const f of spec(kind, variant).fields) {
     if ((f.page || 0) !== page) continue;
-    const font = G[f.font]; let t = text(f, vals);
+    const font = G[f.font]; const t = text(f, vals);
     if (!t) continue;
-    if (f.rtl) t = visual(t);
-    const chars = [...t].filter(ch => font.g[ch] || ch === ' ');
-    const tr = (f.track || 0) * font.upm; let pos = 0; const at = [];
-    chars.forEach((ch, i) => {
-      at.push(pos);
-      pos += (font.g[ch] ? font.g[ch][0] : font.space) + (font.k[ch + (chars[i + 1] || '')] || 0) + (i < chars.length - 1 ? tr : 0);
+    const s0 = (f.cap ? f.cap / font.cap : f.size / font.upm);
+    const lines = f.lines ? wrap(font, t, f.maxW / s0, f.lines) : [t];
+    lines.forEach((ln, li) => {
+      const chars = [...(f.rtl ? visual(ln) : ln)].filter(ch => font.g[ch] || ch === ' ');
+      const tr = (f.track || 0) * font.upm; let pos = 0; const at = [];
+      chars.forEach((ch, i) => {
+        at.push(pos);
+        pos += (font.g[ch] ? font.g[ch][0] : font.space) + (font.k[ch + (chars[i + 1] || '')] || 0) + (i < chars.length - 1 ? tr : 0);
+      });
+      let s = s0; if (pos * s > f.maxW) s = f.maxW / pos;
+      const w = pos * s; const x0 = f.align === 'c' ? f.x - w / 2 : f.align === 'r' ? f.x - w : f.x; const y = f.y + li * (f.lh || 0);
+      chars.forEach((ch, i) => { const g = font.g[ch]; if (g && g[1]) items.push({ d: g[1], x: x0 + at[i] * s, y, s, c: f.color }); });
     });
-    let s = (f.cap ? f.cap / font.cap : f.size / font.upm);
-    if (pos * s > f.maxW) s = f.maxW / pos;
-    const w = pos * s; const x0 = f.align === 'c' ? f.x - w / 2 : f.align === 'r' ? f.x - w : f.x;
-    chars.forEach((ch, i) => { const g = font.g[ch]; if (g && g[1]) items.push({ d: g[1], x: x0 + at[i] * s, y: f.y, s, c: f.color }); });
     if (f.icon) { /* dark dot with a white symbol, centred on the text's x-height */
       const r = 2.05, cy = f.y - f.size * 0.36, is = r / 12;
       items.push({ d: DOT, x: f.ix - r, y: cy - r, s: is, c: SLATE });
@@ -123,17 +169,28 @@ export function layout(G, kind, variant, vals, page = 0) {
 export function previewSvgs(G, kind, variant, vals, bgOf) {
   const P = spec(kind, variant); const rgb = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`;
   const r = n => Math.round(n * 1000) / 1000;
-  return P.pages.map((name, i) => `<svg viewBox="0 0 ${P.w} ${P.h}" xmlns="http://www.w3.org/2000/svg"><image href="${bgOf(name)}" width="${P.w}" height="${P.h}"/>${layout(G, kind, P.variant, vals, i).map(it => `<path d="${it.d}" fill="${rgb(it.c)}" transform="translate(${r(it.x)} ${r(it.y)}) scale(${it.s.toPrecision(5)})"/>`).join('')}</svg>`);
+  const imgs = (vals.photos || []).map((u, i) => P.images[i] && u ? `<image href="${String(u).replace(/"/g, '&quot;')}" x="${P.images[i].x}" y="${P.images[i].y}" width="${P.images[i].w}" height="${P.images[i].h}" preserveAspectRatio="xMidYMid slice"/>` : '').join('');
+  return P.pages.map((name, i) => `<svg viewBox="0 0 ${P.w} ${P.h}" xmlns="http://www.w3.org/2000/svg">${i === 0 && P.images.length ? `<rect width="${P.w}" height="${P.h}" fill="#2d2926"/>` + imgs : ''}<image href="${bgOf(name)}" width="${P.w}" height="${P.h}"/>${layout(G, kind, P.variant, vals, i).map(it => `<path d="${it.d}" fill="${rgb(it.c)}" transform="translate(${r(it.x)} ${r(it.y)}) scale(${it.s.toPrecision(5)})"/>`).join('')}</svg>`);
 }
 
 /* The print-ready PDF. PDFLib = the pdf-lib module, tpl = { name: Uint8Array } template PDFs. */
-export async function buildPdf(PDFLib, tpl, G, req) {
+export async function buildPdf(PDFLib, tpl, G, req, getImg) {
   const P = spec(req.kind, req.variant); const k = (P.sizes[req.size] || Object.values(P.sizes)[0]).k * 72 / 25.4;
   const doc = await PDFLib.PDFDocument.create();
   doc.setTitle(`${P.label} – ${req.details?.name_en || ''}`); doc.setCreator('KINGS CRM'); doc.setProducer('KINGS CRM');
   for (let i = 0; i < P.pages.length; i++) {
     const [emb] = await doc.embedPdf(tpl[P.pages[i]], [0]);
     const page = doc.addPage([P.w * k, P.h * k]);
+    if (i === 0 && P.images.length) {
+      page.drawRectangle({ x: 0, y: 0, width: P.w * k, height: P.h * k, color: PDFLib.rgb(0.176, 0.161, 0.149) });
+      const urls = req.details?.photos || [];
+      for (let j = 0; j < P.images.length; j++) {
+        if (!urls[j] || !getImg) continue; const b = P.images[j];
+        const bytes = await getImg(urls[j], b).catch(() => null); if (!bytes) continue;
+        const im = await doc.embedJpg(bytes);
+        page.drawImage(im, { x: b.x * k, y: (P.h - b.y - b.h) * k, width: b.w * k, height: b.h * k });
+      }
+    }
     page.drawPage(emb, { x: 0, y: 0, width: P.w * k, height: P.h * k });
     for (const it of layout(G, req.kind, P.variant, req.details || {}, i))
       page.drawSvgPath(it.d, { x: it.x * k, y: (P.h - it.y) * k, scale: it.s * k, color: PDFLib.rgb(...it.c), borderWidth: 0 });
