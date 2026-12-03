@@ -871,7 +871,10 @@ async function prManualSheet(o) {
    Filters before a request reaches Ran (also enforced in the database): exclusive and not expired, every detail
    Yad2/Madlan ask for is filled, one open request per property, at most PORT_MAX open requests per agent. */
 let PORT = [], PC = [];
-const PORTALS = { yad2: 'יד2', madlan: 'מדלן' };
+const PORTALS = { yad2: 'יד2', madlan: 'מדלן', komo: 'קומו', homeless: 'הומלס', onmap: 'onmap', janglo: 'Janglo' };
+const PORTAL_URL = { yad2: 'https://www.yad2.co.il/', madlan: 'https://www.madlan.co.il/', komo: 'https://www.komo.co.il/', homeless: 'https://www.homeless.co.il/', onmap: 'https://www.onmap.co.il/', janglo: 'https://www.janglo.net/' };
+const PORT_DEFAULT = ['yad2', 'madlan']; /* pre-ticked in an agent's request */
+const bIn = k => /^[a-z]/i.test(PORTALS[k]) ? 'ב-' + PORTALS[k] : 'ב' + PORTALS[k];
 const PORT_MAX = 2;
 const portAdmin = () => me === 'ran';
 const COND = ['חדש מקבלן', 'חדש (עד 10 שנים)', 'משופץ', 'שמור', 'דרוש שיפוץ'];
@@ -880,8 +883,8 @@ const YN = v => v === true ? 'יש' : v === false ? 'אין' : '';
 const ynOf = v => v === 'יש' || v === 'כן' ? true : v === 'אין' || v === 'לא' ? false : null;
 async function portLoad() { const { data, error } = await sb.from('crm_portal_requests').select('*').order('created_at', { ascending: false }).limit(300); PORT = error ? [] : data; }
 const portOn = p => Object.keys(PORTALS).filter(k => p.portals?.[k]);
-const portLabel = p => { const o = portOn(p); return o.length === 2 ? 'יד2 + מדלן' : o.map(k => PORTALS[k]).join(''); };
-const portWhere = ks => ks.length === 2 ? 'ביד2 ובמדלן' : ks.map(k => 'ב' + PORTALS[k]).join('');
+const portLabel = p => { const o = portOn(p); return o.length > 3 ? o.slice(0, 2).map(k => PORTALS[k]).join(' + ') + ` +${o.length - 2}` : o.map(k => PORTALS[k]).join(' + '); };
+const portWhere = ks => { const w = ks.map(bIn); return w.length > 1 ? w.slice(0, -1).join(', ') + ' ו' + w[w.length - 1] : w[0] || ''; };
 const portBadge = p => portOn(p).length ? `<span class="b b-pt">${portLabel(p)}</span>` : '';
 const portOpen = id => PORT.find(r => r.property_id === id && r.status === 'pending');
 const exclValid = p => !!p.exclusive && (!p.exclUntil || String(p.exclUntil) >= todayISO());
@@ -936,22 +939,23 @@ function portFields(p) {
    <label>פירוט הפוטנציאל<input name="L_potentialNote" value="${esc(L.potentialNote || '')}" placeholder="שלב, יזם, היתר…"></label>
    <p class="note full" style="margin:0">הפרטים האלה נדרשים כדי לבקש פרסום. המרפסת והפוטנציאל ייכנסו גם לטקסט של המודעה.</p></div></details>`;
 }
-function portRead(d) {
+function portRead(d, old = {}) {
+  const L0 = old.listing || {};
   return { total: d.total ? +String(d.total).replace(/\D/g, '') || null : null,
-    listing: { condition: d.L_condition || '', entry: (d.L_entry || '').trim(), parking: d.L_parking || '', elevator: ynOf(d.L_elevator), mamad: ynOf(d.L_mamad), storage: ynOf(d.L_storage),
-      balcony: ynOf(d.L_balcony), balconySqm: (d.L_balconySqm || '').replace(/[^\d.]/g, ''), sukkah: ynOf(d.L_sukkah), potential: d.L_potential || '', potentialNote: (d.L_potentialNote || '').trim() } };
+    listing: { ...(old.listing || {}), condition: d.L_condition || '', entry: (d.L_entry || '').trim(), parking: d.L_parking || '', elevator: ynOf(d.L_elevator), mamad: ynOf(d.L_mamad), storage: ynOf(d.L_storage),
+      balcony: ynOf(d.L_balcony), balconySqm: (d.L_balconySqm || '').replace(/[^\d.]/g, ''), sukkah: ynOf(d.L_sukkah), potential: d.L_potential || '', potentialNote: (d.L_potentialNote || '').trim(), descEn: d.desc === old.desc && d.L_potentialNote === L0.potentialNote ? L0.descEn || '' : '' } };
 }
 function portBox(p) {
   const on = portOn(p), open = portOpen(p.id), ed = canEdit(p);
   if (!on.length && !open && !ed && !portAdmin()) return '';
   const miss = portMissing(p);
-  const st = on.length ? `מפורסם ${portWhere(on)}` : open ? `ממתין להעלאה ${portWhere(open.portals)} – רן יעלה` : 'לא מפורסם ביד2 ובמדלן';
+  const st = on.length ? `מפורסם ${portWhere(on)}` : open ? `ממתין להעלאה ${portWhere(open.portals)} – רן יעלה` : 'עוד לא מפורסם בלוחות';
   const links = on.filter(k => p.portals[k]?.url).map(k => `<a class="btn sm" href="${esc(p.portals[k].url)}" target="_blank" rel="noopener">למודעה ב${PORTALS[k]}</a>`).join('');
   const act = portAdmin() ? `<button class="btn sm pri" data-portpub="${esc(p.id)}">${on.length ? 'עדכון / הורדה' : 'העלאה'}</button>`
     : open ? (open.agent_key === me ? `<button class="btn sm q" data-portcancel="${open.id}">ביטול הבקשה</button>` : '')
-    : ed && on.length < 2 ? `<button class="btn sm" data-portreq="${esc(p.id)}">בקשה לפרסום</button>` : '';
-  const hint = !portAdmin() && ed && !open && on.length < 2 ? (!exclValid(p) ? 'בקשה אפשרית רק לנכס בבלעדיות בתוקף.' : miss.length ? `חסרים ${miss.length} פרטים לבקשה.` : '') : '';
-  return `<div class="box"><div class="row"><div class="grow"><b>יד2 ומדלן</b><div class="note">${esc(st)}${hint ? ' · ' + esc(hint) : ''}</div></div>${act}</div>${links ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${links}</div>` : ''}</div>`;
+    : ed && on.length < Object.keys(PORTALS).length ? `<button class="btn sm" data-portreq="${esc(p.id)}">בקשה לפרסום</button>` : '';
+  const hint = !portAdmin() && ed && !open && on.length < Object.keys(PORTALS).length ? (!exclValid(p) ? 'בקשה אפשרית רק לנכס בבלעדיות בתוקף.' : miss.length ? `חסרים ${miss.length} פרטים לבקשה.` : '') : '';
+  return `<div class="box"><div class="row"><div class="grow"><b>פרסום בלוחות</b><div class="note">${esc(st)}${hint ? ' · ' + esc(hint) : ''}</div></div>${act}</div>${links ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${links}</div>` : ''}</div>`;
 }
 function portReqSheet(id) {
   const p = props[id]; const miss = portMissing(p); const open = portOpen(id);
@@ -960,12 +964,13 @@ function portReqSheet(id) {
     [!open, 'כבר יש בקשה פתוחה לנכס הזה'], [mineOpen.length < PORT_MAX, `יש לך כבר ${PORT_MAX} בקשות פתוחות – אפשר לשלוח חדשה אחרי שרן יטפל באחת`],
     [!miss.length, 'חסר: ' + miss.join(', ')]];
   const bad = rules.filter(r => !r[0]);
-  sheet(`<div class="sh"><h2>בקשה לפרסום ביד2 ובמדלן</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+  sheet(`<div class="sh"><h2>בקשה לפרסום בלוחות</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <p class="note" style="margin-top:0">רן מעלה את המודעות בחשבון של המשרד. הבקשה נשלחת רק כשהנכס בבלעדיות וכל הפרטים מלאים.</p>
    <div class="rows">${bad.length ? bad.map(([, t]) => `<div class="mrow"><span class="grow" style="color:#9b1c1c">✗ ${esc(t)}</span></div>`).join('') : '<div class="mrow"><span class="grow">✓ הכל מוכן</span></div>'}</div>
    ${miss.length && canEdit(p) ? `<p><button class="btn" data-a="edit" data-id="${esc(id)}">${ic('edit')}השלמת הפרטים</button></p>` : ''}
    <form id="portform" class="form" style="margin-top:12px">
-    <div class="full" style="display:flex;gap:16px">${Object.entries(PORTALS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="portals" value="${k}" ${p.portals?.[k] ? 'disabled' : 'checked'}>${l}${p.portals?.[k] ? ' (כבר שם)' : ''}</label>`).join('')}</div>
+    <div class="full" style="display:flex;gap:4px 16px;flex-wrap:wrap">${Object.entries(PORTALS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="portals" value="${k}" ${p.portals?.[k] ? 'disabled' : PORT_DEFAULT.includes(k) ? 'checked' : ''}>${l}${p.portals?.[k] ? ' (כבר שם)' : ''}</label>`).join('')}</div>
+    <p class="note full" style="margin:0">Janglo מיועד לקהל דובר אנגלית – הנוסח באנגלית נוצר אוטומטית.</p>
     <label class="full">הערה לרן (לא חובה)<input name="note" placeholder="למשל: הבעלים מבקש להעלות עד יום ראשון"></label>
     <div class="full"><button class="btn pri" type="submit" ${bad.length ? 'disabled' : ''}>שליחת בקשה</button></div></form></div>`);
   $('#sheet').dataset.portid = id;
@@ -973,19 +978,37 @@ function portReqSheet(id) {
 function portPubSheet(id, rid) {
   const p = props[id]; const r = rid ? PORT.find(x => x.id === rid) : portOpen(id); const miss = portMissing(p); const t = portText(p);
   PC = [...t.rows.map(x => x[1]), t.desc, t.rows.filter(x => x[1]).map(x => x[0] + ': ' + x[1]).join('\n') + '\n\n' + t.desc];
-  const want = k => p.portals?.[k] || (r ? r.portals.includes(k) : false);
+  const want = k => !!(p.portals?.[k] || (r ? r.portals.includes(k) : PORT_DEFAULT.includes(k)));
   sheet(`<div class="sh"><h2>${esc(p.title)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <p class="note" style="margin-top:0">${esc(ag(p.owner)?.name || '')}${r ? ` · ביקש ${portWhere(r.portals)} ב-${esc(dmy(r.created_at))}${r.note ? ' · ' + esc(r.note) : ''}` : ''}</p>
    ${miss.length ? `<div class="crumb"><span>חסר: ${esc(miss.join(', '))}</span></div>` : ''}
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><button class="btn pri" data-copyk="${PC.length - 1}">${ic('copy')}העתקת הכל</button><button class="btn" data-portzip="${esc(id)}">${ic('cam')}הורדת ${(p.photos || []).length} תמונות</button>
-    <a class="btn" href="https://www.yad2.co.il/" target="_blank" rel="noopener">יד2</a><a class="btn" href="https://www.madlan.co.il/" target="_blank" rel="noopener">מדלן</a></div>
+    ${Object.keys(PORTALS).filter(k => want(k) || !r).map(k => `<a class="btn sm" href="${PORTAL_URL[k]}" target="_blank" rel="noopener">${PORTALS[k]}</a>`).join('')}</div>
    <div class="box"><div class="rows">${t.rows.map(([k, v], i) => `<div class="mrow"><span class="meta" style="min-width:96px">${esc(k)}</span><b class="grow">${esc(v) || '<span style="color:#9b1c1c">חסר</span>'}</b>${v ? `<button class="btn sm q" data-copyk="${i}" aria-label="העתקת ${esc(k)}">${ic('copy')}</button>` : ''}</div>`).join('')}</div>
     <h3 style="margin-top:12px">תיאור למודעה</h3><p class="desc">${esc(t.desc)}</p><button class="btn sm" data-copyk="${t.rows.length}">${ic('copy')}העתקת התיאור</button></div>
+   ${want('janglo') || p.listing?.descEn ? `<div class="box" dir="ltr"><h3 dir="rtl">Janglo – באנגלית</h3><div id="enBox">${p.listing?.descEn ? `<p class="desc" style="white-space:pre-line">${esc(portEnglish(p))}</p><button class="btn sm" data-copyen="1">${ic('copy')}Copy</button> <button class="btn sm q" data-porten="${esc(id)}">תרגום מחדש</button>` : `<button class="btn" data-porten="${esc(id)}">יצירת נוסח באנגלית</button>`}</div></div>` : ''}
    <form id="pubform" class="form">
     ${Object.entries(PORTALS).map(([k, l]) => `<label class="chk"><input type="checkbox" name="on_${k}" ${want(k) ? 'checked' : ''}>עלה ל${l}</label><label>קישור למודעה ב${l} (לא חובה)<input name="url_${k}" dir="ltr" inputmode="url" value="${esc(p.portals?.[k]?.url || '')}"></label>`).join('')}
     <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit">שמירה</button>${r ? `<button class="btn q" type="button" data-portno="${r.id}">לא להעלות</button>` : ''}</div></form>
    <p class="note">אחרי השמירה הסוכן רואה שהנכס עלה, ובכרטיס הנכס מופיעה התווית.</p></div>`);
   const s = $('#sheet'); s.dataset.portid = id; s.dataset.rid = r?.id || '';
+}
+/* Janglo: English listing – facts from the CRM, description translated by /api/translate (Workers AI), cached on the property */
+function portEnglish(p) {
+  const L = p.listing || {}; const a = ag(p.owner) || {};
+  const head = p.site?.title_en || factsEn(p).replace(/^./, c => c.toUpperCase());
+  const facts = [hoodEn(p.hood) ? hoodEn(p.hood).replace(/^the /, '') + ', Jerusalem' : 'Jerusalem', p.rooms && p.rooms + ' rooms', p.sqm && p.sqm + ' sqm', p.floor != null && p.floor !== '' ? `floor ${p.floor}${p.total ? ' of ' + p.total : ''}` : ''].filter(Boolean).join(' · ');
+  return `${head}\n${facts}\nPrice: ${priceEn(p.price)}${p.exclusive ? ' · exclusive to KINGS' : ''}\n\n${L.descEn || ''}\n\n${[a.nameEn || a.name, a.phone].filter(Boolean).join(' · ')}\nKINGS Jerusalem Luxury Real Estate${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`;
+}
+async function portTranslate(id) {
+  const p = props[id]; const box = $('#enBox'); if (box) box.innerHTML = '<p class="note">מתרגם…</p>';
+  const { data: { session } } = await sb.auth.getSession();
+  const res = await fetch('/api/translate', { method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: portText(p).desc }) });
+  const j = await res.json().catch(() => ({})); if (!res.ok || !j.en) { if (box) box.innerHTML = `<button class="btn" data-porten="${esc(id)}">יצירת נוסח באנגלית</button>`; return toast('התרגום נכשל' + (j.message ? ': ' + j.message : '')); }
+  const listing = { ...(p.listing || {}), descEn: j.en };
+  const { data, error } = await sb.from('crm_properties').update({ listing }).eq('id', id).select().single(); if (error) throw error;
+  props[id] = { ...fromProp(data), priv: p.priv };
+  const s = $('#sheet'); portPubSheet(id, s.dataset.rid || undefined); toast('נוצר נוסח באנגלית – כדאי לעבור עליו');
 }
 async function portZip(id) {
   const p = props[id]; if (!(p.photos || []).length) return toast('אין תמונות'); toast('מכין את התמונות…');
@@ -1001,7 +1024,7 @@ async function portZip(id) {
 }
 function portStrip() {
   if (TV.as) return '';
-  if (portAdmin()) { const n = PORT.filter(r => r.status === 'pending' && props[r.property_id]).length; return n ? `<button class="strip gold" data-tab="portals"><span><b>יד2 ומדלן:</b> ${n === 1 ? 'בקשה אחת מחכה' : n + ' בקשות מחכות'} להעלאה</span><span>›</span></button>` : ''; }
+  if (portAdmin()) { const n = PORT.filter(r => r.status === 'pending' && props[r.property_id]).length; return n ? `<button class="strip gold" data-tab="portals"><span><b>פרסום בלוחות:</b> ${n === 1 ? 'בקשה אחת מחכה' : n + ' בקשות מחכות'} להעלאה</span><span>›</span></button>` : ''; }
   return PORT.filter(r => r.agent_key === me && ['published', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3 && props[r.property_id])
     .map(r => `<button class="strip" data-open="${esc(r.property_id)}"><span>${r.status === 'published' ? '✓ ' : ''}${esc(props[r.property_id].title)} – <b>${r.status === 'published' ? 'עלה ' + portWhere(r.portals) : 'לא יעלה'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('');
 }
@@ -1011,7 +1034,7 @@ function viewPortals() {
   const done = PORT.filter(r => r.status !== 'pending' && props[r.property_id]).slice(0, 20);
   const ST = { published: 'עלה', rejected: 'לא אושר', cancelled: 'בוטל' };
   const th = p => p.photos?.[0] ? `<img class="pt-th" src="${esc(thumb(p.photos[0], 160))}" alt="">` : '';
-  return `${back('today', 'היום')}<h2 class="vt">יד2 ומדלן</h2>
+  return `${back('today', 'היום')}<h2 class="vt">פרסום בלוחות</h2>
   <div class="crumb"><span>סוכנים יכולים לבקש רק לנכס בבלעדיות שכל הפרטים שלו מלאים, ועד ${PORT_MAX} בקשות פתוחות לכל סוכן. מסמנים "עלה" אחרי ההעלאה, והסוכן רואה את זה.</span></div>
   <section class="sec"><h3>ממתינות להעלאה${pend.length ? ` <i>${pend.length}</i>` : ''}</h3><div class="rows">${pend.length ? pend.map(r => { const p = props[r.property_id]; return `<div class="mrow">${th(p)}<div class="grow"><b>${esc(p.title)}</b><div class="meta">${esc(ag(r.agent_key)?.name || r.agent_key)} · ${esc(dmy(r.created_at))} · ${r.portals.map(k => PORTALS[k]).join(' + ')}</div>${r.note ? `<div class="meta">הערה: ${esc(r.note)}</div>` : ''}</div><button class="btn sm pri" data-portpub="${esc(p.id)}" data-rid="${r.id}">להעלאה</button></div>`; }).join('') : '<div class="mrow"><span class="meta">אין בקשות שמחכות.</span></div>'}</div></section>
   <section class="sec"><h3>מפורסמים עכשיו${live.length ? ` <i>${live.length}</i>` : ''}</h3><div class="rows">${live.length ? live.map(p => `<div class="mrow" data-portpub="${esc(p.id)}">${th(p)}<div class="grow"><b>${esc(p.title)}</b><div class="meta">${portLabel(p)} · ${esc(ag(p.owner)?.name || '')}</div></div><span class="chev">›</span></div>`).join('') : '<div class="mrow"><span class="meta">עוד אין.</span></div>'}</div></section>
@@ -1391,6 +1414,8 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-portreq]'))) { portReqSheet(t.dataset.portreq); return; }
     if ((t = q('[data-portpub]'))) { if (portAdmin()) portPubSheet(t.dataset.portpub, t.dataset.rid); return; }
     if ((t = q('[data-copyk]'))) { const v = PC[+t.dataset.copyk] ?? ''; navigator.clipboard?.writeText(v).then(() => toast('הועתק')).catch(() => toast('ההעתקה נחסמה')); return; }
+    if ((t = q('[data-porten]'))) { await portTranslate(t.dataset.porten); return; }
+    if ((t = q('[data-copyen]'))) { const v = portEnglish(props[$('#sheet').dataset.portid]); navigator.clipboard?.writeText(v).then(() => toast('Copied')).catch(() => toast('ההעתקה נחסמה')); return; }
     if ((t = q('[data-portzip]'))) { await portZip(t.dataset.portzip); return; }
     if ((t = q('[data-portno]'))) { const why = prompt('למה לא? (הסוכן יראה את זה, לא חובה)', ''); if (why === null) return; const { error } = await sb.from('crm_portal_requests').update({ status: 'rejected', reject_reason: why || null, decided_by: me, decided_at: new Date().toISOString() }).eq('id', t.dataset.portno); if (error) throw error; await portLoad(); closeSheet(); render(); toast('נרשם'); return; }
     if ((t = q('[data-portcancel]'))) { const r = PORT.find(x => x.id === t.dataset.portcancel); const { error } = await sb.from('crm_portal_requests').update({ status: 'cancelled' }).eq('id', r.id); if (error) throw error; await portLoad(); detail(r.property_id); render(); toast('הבקשה בוטלה'); return; }
@@ -1564,7 +1589,7 @@ document.addEventListener('submit', async e => {
         const { error } = await sb.storage.from('property-photos').upload(path, x.blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw error; photos.push('sb:' + path);
       }
-      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
+      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d, old), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
       await saveProp(p);
       if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);

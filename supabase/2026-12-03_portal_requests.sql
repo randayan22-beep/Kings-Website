@@ -66,3 +66,8 @@ create policy portal_cancel_own on public.crm_portal_requests for update to auth
 drop policy if exists portal_decide on public.crm_portal_requests;
 create policy portal_decide on public.crm_portal_requests for update to authenticated
   using (public.crm_portal_admin()) with check (public.crm_portal_admin());
+
+-- Dec 3 (later): more portals – Komo, Homeless, onmap, Janglo
+alter table public.crm_portal_requests drop constraint if exists crm_portal_requests_portals_check;
+alter table public.crm_portal_requests add constraint crm_portal_requests_portals_check
+  check (portals <@ array['yad2','madlan','komo','homeless','onmap','janglo']::text[] and cardinality(portals) > 0);
