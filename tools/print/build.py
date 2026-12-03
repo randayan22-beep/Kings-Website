@@ -27,7 +27,8 @@ def crown(extra=''):
 
 FACES = ''.join(f"@font-face{{font-family:'{fam}';font-weight:{w};src:url('file://{FONTS}/{f}.ttf')}}" for fam, w, f in [
     ('Oswald', 700, 'Oswald_700Bold'), ('Montserrat', 800, 'Montserrat_800ExtraBold'), ('Montserrat', 600, 'Montserrat_600SemiBold'),
-    ('Heebo', 700, 'Heebo_700Bold'), ('Heebo', 400, 'Heebo_400Regular'), ('Heebo', 300, 'Heebo_300Light')])
+    ('Heebo', 700, 'Heebo_700Bold'), ('Heebo', 500, 'Heebo_500Medium'), ('Heebo', 400, 'Heebo_400Regular'), ('Heebo', 300, 'Heebo_300Light'),
+    ('Exo2', 500, 'Exo2_500Medium'), ('Exo2', 600, 'Exo2_600SemiBold'), ('Frank', 400, 'FrankRuhlLibre_400Regular')])
 
 def page(w, h, body, css=''):
     return f'''<!doctype html><html><head><meta charset="utf-8"><style>{FACES}
@@ -78,7 +79,33 @@ def card_back():
 {lab}{val}
 ''')
 
+# The office's existing card (photo of the 2026 order): side 1 white/slate split, side 2 slate with gold lines.
+SL, CG = '#283041', '#c9a04a'
+def cardc_1():
+    return page(94, 54, f'''
+<div class="a" style="inset:0;background:#fff"></div>
+<div class="a" style="left:54.6mm;top:0;right:0;bottom:0;background:{SL}"></div>
+<div class="a" style="left:51.2mm;top:0;bottom:0;width:.62mm;background:{CG}"></div>
+<div class="a" style="left:0;width:54.6mm;top:21.3mm;height:.48mm;background:{CG}"></div>
+<div class="a" style="left:7.6mm;top:17.1mm;font:500 1.72mm/1 Exo2;letter-spacing:.34em;color:#7a7a7a">REAL ESTATE BROKER</div>
+<div class="a" style="right:5.6mm;top:4.3mm;font:400 1.5mm/1 Heebo;color:{CG}" dir="rtl">בס״ד</div>
+<div class="a" style="left:65.1mm;top:9.6mm;width:17mm">{crown('style="width:17mm;display:block"')}</div>
+<div class="a" style="left:54.6mm;right:0;top:21.6mm;text-align:center;font:600 4.3mm/1 Exo2;letter-spacing:.05em;text-indent:.05em;color:#fff">KINGS</div>
+<div class="a" style="left:54.6mm;right:0;top:26.6mm;text-align:center;font:600 1.3mm/1 Exo2;letter-spacing:.08em;color:#fff">LUXURY<span style="font-weight:500;color:#9aa1ad;letter-spacing:.14em">REAL ESTATE</span></div>
+''')
+
+def cardc_2():
+    return page(94, 54, f'''
+<div class="a" style="inset:0;background:{SL}"></div>
+<div class="a" style="left:48.1mm;top:0;bottom:0;width:.34mm;background:{CG}"></div>
+<div class="a" style="left:50.3mm;top:0;bottom:0;width:.34mm;background:{CG}"></div>
+<div class="a" style="left:42.4mm;top:6.4mm;width:9.2mm">{crown('style="width:9.2mm;display:block"')}</div>
+<div class="a" style="left:0;right:0;top:13.3mm;text-align:center"><span style="display:inline-block;background:{SL};padding:.5mm 1.2mm;font:500 1.75mm/1 Exo2;letter-spacing:.14em;text-indent:.14em;color:#c7c9cf">KINGS</span></div>
+''')
+
 TEMPLATES = {
+    'cardc-1': (94, 54, cardc_1()),
+    'cardc-2': (94, 54, cardc_2()),
     'sign-sale': (1200, 800, sign('FOR SALE')),
     'sign-rent': (1200, 800, sign('FOR RENT')),
     'card-front': (94, 54, card_front()),
@@ -109,6 +136,10 @@ SETS = {
     'mont6': ('Montserrat_600SemiBold', LATIN + "'-.&"),
     'heb7': ('Heebo_700Bold', HEB + '׳״\'"-.0123456789' + LATIN),
     'heb4': ('Heebo_400Regular', HEB + '׳״\'"-.,&/0123456789' + LATIN),
+    'heb3': ('Heebo_300Light', HEB + '׳״\'"-.'),
+    'exo5': ('Exo2_500Medium', LATIN + '0123456789@._-+\'&'),
+    'exo6': ('Exo2_600SemiBold', 'ID'),
+    'frank': ('FrankRuhlLibre_400Regular', LATIN + "'-.&"),
 }
 
 def glyphs():
@@ -129,7 +160,7 @@ def glyphs():
             buf = hb.Buffer(); buf.add_str(s); buf.guess_segment_properties(); buf.direction = 'ltr'
             hb.shape(font, buf, {'liga': False, 'calt': False}); return sum(p.x_advance for p in buf.glyph_positions)
         kern = {}
-        latin = [c for c in g if c not in HEB and c not in '׳״']
+        latin = [c for c in g if c not in HEB and c not in '׳״'] if len(g) < 140 else []
         for a, c in itertools.product(latin, latin):
             d = adv(a + c) - g[a][0] - g[c][0]
             if d: kern[a + c] = d

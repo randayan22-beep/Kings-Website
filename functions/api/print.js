@@ -3,10 +3,11 @@
 //   GET  /api/print?id=<uuid>       → the print-ready PDF of one request (its agent or an admin)
 //   POST /api/print { action: 'approve', ids: [...] }   admin only: build the PDFs and email one order to the printer
 // Email goes from the office Gmail over SMTP with an App Password: Pages secrets GMAIL_USER and GMAIL_APP_PASSWORD.
-// Optional: PRINT_TO (default the printer, שלטי המעצב), PRINT_CC.
+// Optional: PRINT_TO (default the printer, שלטי המעצב), PRINT_CC, PRINT_FINAL (comma-separated agent keys whose approval
+// sends the order; default 'ran'. Other admins give a first approval in the CRM that the final approver sees).
 // Without the secrets the request is marked approved and the CRM opens a ready email + the PDFs for sending by hand.
 import * as PDFLib from '../_lib/pdf-lib.esm.min.js';
-import { buildPdf, PRINT, OFFICE, fmtPhone } from '../../crm/print-layout.js';
+import { buildPdf, OFFICE, fmtPhone, TEMPLATES } from '../../crm/print-layout.js';
 import { mime, smtpSend } from '../_lib/smtp.js';
 
 const SB = 'https://fqnvnaprmoujmxlizhva.supabase.co';
@@ -36,11 +37,12 @@ async function whoami(req) {
 async function assets(env, req) {
   const get = async p => { const r = await env.ASSETS.fetch(new URL('/crm/print/' + p, req.url)); if (!r.ok) throw new Error('missing ' + p); return r; };
   const G = await (await get('glyphs.json')).json(); const tpl = {};
-  for (const n of ['sign-sale', 'sign-rent', 'card-front', 'card-back']) tpl[n] = new Uint8Array(await (await get(n + '.pdf')).arrayBuffer());
+  for (const n of TEMPLATES) tpl[n] = new Uint8Array(await (await get(n + '.pdf')).arrayBuffer());
   return { G, tpl };
 }
+const finals = env => String(env.PRINT_FINAL || 'ran').split(',').map(s => s.trim()).filter(Boolean);
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
-const fileName = r => r.kind === 'sign' ? `sign-${r.variant}-${r.size}-${slug(r.details?.name_en)}.pdf` : `business-cards-${slug(r.details?.name_en)}.pdf`;
+const fileName = r => r.kind === 'sign' ? `sign-${r.variant}-${r.size}-${slug(r.details?.name_en)}.pdf` : `business-cards-${r.variant === 'modern' ? 'new-' : ''}${slug(r.details?.name_en)}.pdf`;
 
 function orderText(rows, names, me) {
   const line = r => {
@@ -67,7 +69,7 @@ function orderText(rows, names, me) {
 export async function onRequestGet({ request, env }) {
   const me = await whoami(request); if (!me) return json({ error: 'unauthorized' }, 401);
   const u = new URL(request.url);
-  if (u.searchParams.get('config')) return json({ mail: !!(env.GMAIL_USER && env.GMAIL_APP_PASSWORD), to: env.PRINT_TO || PRINTER });
+  if (u.searchParams.get('config')) return json({ mail: !!(env.GMAIL_USER && env.GMAIL_APP_PASSWORD), to: env.PRINT_TO || PRINTER, final: finals(env) });
   const id = u.searchParams.get('id'); if (!/^[0-9a-f-]{36}$/.test(id || '')) return json({ error: 'bad_id' }, 400);
   const [r] = await me.db(`crm_print_requests?id=eq.${id}&select=*`); if (!r) return json({ error: 'not_found' }, 404);
   const { G, tpl } = await assets(env, request);
@@ -78,6 +80,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   const me = await whoami(request); if (!me) return json({ error: 'unauthorized' }, 401);
   if (!me.admin) return json({ error: 'admins_only' }, 403);
+  if (!finals(env).includes(me.key)) return json({ error: 'final_only' }, 403);
   let b; try { b = await request.json(); } catch (_) { return json({ error: 'bad_json' }, 400); }
   const ids = (b.ids || []).filter(x => /^[0-9a-f-]{36}$/.test(x));
   if (b.action !== 'approve' || !ids.length) return json({ error: 'bad_request' }, 400);

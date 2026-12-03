@@ -178,13 +178,16 @@ details.box>summary{cursor:pointer;font-size:14.5px}
 .prprev{margin:0 0 6px}.prprev svg,.prprev img{display:block;width:100%;height:auto;border-radius:6px;box-shadow:0 2px 10px #0002}
 .prcards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .prq{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
-.prth{flex:0 0 132px}.prth svg,.prth img{display:block;width:100%;height:auto;border-radius:4px;box-shadow:0 1px 4px #0002}.prth .prcards{grid-template-columns:1fr;gap:4px}.prth .prcards img{display:none}
+.prth{flex:0 0 132px}.prth svg,.prth img{display:block;width:100%;height:auto;border-radius:4px;box-shadow:0 1px 4px #0002}.prth .prcards{grid-template-columns:1fr;gap:4px}
 .prq .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .segr{cursor:pointer}.segr input{position:absolute;opacity:0;pointer-events:none}.segr span{display:inline-flex;align-items:center;min-height:34px;padding:0 16px;border-radius:30px;font-size:14px;color:var(--mute)}.segr input:checked+span{background:var(--ink);color:var(--bg);font-weight:500}
 .form .chk{flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
 .cnt{font-style:normal;background:var(--gold);color:#fff;border-radius:20px;font-size:11.5px;padding:0 7px}
-@media (max-width:520px){.prth{flex-basis:96px}.prprev .prcards{grid-template-columns:1fr 1fr}.prprev .prcards svg{grid-column:1/-1}.prprev .prcards img{grid-column:2}}
-.prth .prcards img{display:none}
+@media (max-width:520px){.prth{flex-basis:96px}.prprev .prcards{grid-template-columns:1fr}}
+.prth .prcards svg+svg{display:none}
+.first{display:inline-block;margin-top:6px;font-size:13px;font-weight:500;padding:2px 10px;border-radius:20px;background:#e7f4ec;color:#14532d}.first.rejected{background:#fbeaea;color:#9b1c1c}
+#prin [data-in][hidden]{display:none}
+#prin [data-in]:not([hidden]){display:contents}
 main.slim{max-width:860px}
 .voice{background:light-dark(#fffaf0,#1a2433);border:1px solid #b8933a66;border-radius:12px;padding:12px;margin-bottom:14px}
 .voice .vbtn{width:100%;justify-content:center;background:var(--card)}.voice .vbtn.rec{background:#b42318;border-color:#b42318;color:#fff;animation:vpulse 1.4s infinite}
