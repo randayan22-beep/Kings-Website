@@ -658,7 +658,7 @@ async function decideInbox(id, decision, propId) {
 
 /* ---------- team (admins) ---------- */
 function viewTeam() {
-  return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${teamTable()}
+  return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${gapsSection()}${teamTable()}
   <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
   <p class="note" style="margin:0 0 8px">קישור כניסה בוואטסאפ מחבר את הסוכן ל-CRM ולאפליקציית ההחתמות, בלי סיסמה.</p>
   <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
@@ -895,11 +895,14 @@ const sentSet = cid => SENT.get(cid) || new Map();
 
 async function loadToday() {
   const since = new Date(Date.now() - 45 * 864e5).toISOString();
-  const [t, a, s] = await Promise.all([
+  const [t, a, s, g, w] = await Promise.all([
     sb.from('crm_tasks').select('*').or(`status.eq.open,done_at.gte.${since}`).order('due', { ascending: true }).limit(3000),
     sb.from('crm_activities').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(5000),
     sb.from('crm_client_sent').select('*'),
+    sb.rpc('crm_agent_gaps'),
+    fetch('/data/agents.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null),
   ]);
+  GAPS = new Map((g.error ? [] : g.data || []).map(r => [r.key, r])); WEB = Array.isArray(w) ? w : null;
   TASKS = t.error ? [] : t.data; ACTS = a.error ? [] : a.data;
   SENT = new Map(); for (const r of (s.error ? [] : s.data)) { if (!SENT.has(r.client_id)) SENT.set(r.client_id, new Map()); SENT.get(r.client_id).set(r.item_id, r.status); }
 }
@@ -950,7 +953,54 @@ function signNotIn(k) {
   return SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)) && (!isAdmin() || !TV.as || (names && (s.agent === names.name || (names.signNames || []).includes(s.agent)))));
 }
 
+/* ---------- what each agent still owes the office ---------- */
+let GAPS = new Map(), WEB = null;
+const digits9 = x => String(x || '').replace(/\D/g, '').slice(-9);
+const webOf = a => WEB && WEB.find(w => w.name_he === a.name || (a.phone && digits9(w.phone) === digits9(a.phone)));
+// k: id · l: label for management · ask: what the agent is asked to send · self: what the agent can do alone · mgmt: only management can act
+function gapsOf(a, withSkipped) {
+  const g = GAPS.get(a.id); const w = webOf(a); const out = [];
+  if (!a.activated) out.push({ k: 'login', l: 'עוד לא נכנס ל-CRM', mgmt: true });
+  if (!a.phone) out.push({ k: 'phone', l: 'חסר טלפון', ask: 'מספר הטלפון הנייד שלך', w: 'הטלפון שלי' });
+  if (g && !g.in_sign) out.push({ k: 'sign', l: 'לא רשום באפליקציית ההחתמות', ask: 'מספר רישיון תיווך ומספר ת״ז – כדי לרשום אותך באפליקציית ההחתמות', w: 'מספר רישיון ות״ז לאפליקציית ההחתמות' });
+  if (g && g.in_sign && !g.has_license) out.push({ k: 'license', l: 'חסר מספר רישיון', ask: 'מספר רישיון התיווך שלך (או צילום של הרישיון)', w: 'מספר רישיון תיווך' });
+  if (g && g.in_sign && !g.has_id) out.push({ k: 'id', l: 'חסרה ת״ז', ask: 'מספר תעודת הזהות שלך (מופיע בהסכמי התיווך)', w: 'מספר ת״ז' });
+  if (g && g.in_sign && !g.has_sig) out.push({ k: 'sig', l: 'אין חתימה שמורה בהחתמות', self: 'לשמור חתימה באפליקציית ההחתמות: "החתימה שלי" במסך הראשי', link: 'https://sign.kings-jerusalem.com/' });
+  if (WEB && !w) out.push({ k: 'site', l: 'לא מופיע בעמוד הצוות באתר', ask: 'תמונה שלך לעמוד הצוות באתר (פורטרט, רקע נקי) וכתובת מייל', w: 'תמונה לאתר (מצורפת) ומייל' });
+  if (w && !w.photo) out.push({ k: 'photo', l: 'חסרה תמונה באתר', ask: 'תמונה שלך לעמוד הצוות באתר (פורטרט, רקע נקי)', w: 'תמונה לאתר (מצורפת)' });
+  if (w && !w.email) out.push({ k: 'email', l: 'חסר מייל באתר', ask: 'כתובת המייל שלך', w: 'המייל שלי' });
+  return withSkipped ? out : out.filter(x => !(a.gapsSkip || []).includes(x.k));
+}
+const gapAdmin = () => A.find(a => a.id === 'ran' && a.phone) || A.find(a => a.admin && a.phone);
+function gapAskMsg(a, gs) {
+  const asks = gs.filter(x => x.ask).map(x => '• ' + x.ask); const selfs = gs.filter(x => x.self).map(x => '• ' + x.self + (x.link ? ' – ' + x.link : ''));
+  return `שלום ${firstName(a.name)}, כדי שהפרטים שלך יהיו מלאים במערכת של KINGS (האתר, ה-CRM והסכמי התיווך) ${asks.length ? 'חסר לי:\n' + asks.join('\n') : ''}${selfs.length ? `${asks.length ? '\n\nוגם' : 'נשאר'} לעשות אצלך:\n` + selfs.join('\n') : ''}\n\n${asks.length ? 'אפשר לשלוח כאן בתשובה. ' : ''}תודה!\n${firstName(ag(me)?.name)}`;
+}
+function gapsSection() {
+  const rows = A.map(a => [a, gapsOf(a)]).filter(([, g]) => g.length);
+  const skipped = A.filter(a => (a.gapsSkip || []).length);
+  return `<section class="sec"><h3>מה חסר מהסוכנים ${rows.length ? `<i>${rows.length}</i>` : ''}</h3><p class="note" style="margin:-4px 0 8px">מהאתר, מאפליקציית ההחתמות ומה-CRM. "בקשה" שולחת לסוכן בוואטסאפ את כל מה שחסר ממנו, וזה מופיע לו גם במסך היום. × מסמן פריט כלא רלוונטי לסוכן.</p>
+   <div class="rows">${rows.length ? rows.map(([a, g]) => { const asks = g.filter(x => x.ask || x.self); return `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b><div class="gchips">${g.map(x => `<span class="gchip${x.mgmt ? ' m' : ''}">${esc(x.l)}<button class="gx" data-gskip="${esc(a.id)}|${x.k}" aria-label="לא רלוונטי – ${esc(x.l)}">×</button></span>`).join('')}</div>
+     <div class="gacts">${g.some(x => x.k === 'login') && a.id !== me ? `<button class="btn sm" data-invite="${esc(a.id)}">${ic('wa')}הזמנה</button>` : ''}${asks.length && a.phone && a.id !== me ? `<a class="btn sm wa" href="${wa(a.phone, gapAskMsg(a, asks))}" target="_blank" rel="noopener">${ic('wa')}בקשה בוואטסאפ</a>` : ''}</div></div></div>`; }).join('') : '<div class="empty" style="padding:14px">כל הפרטים של כל הסוכנים מלאים ✓</div>'}</div>
+   ${skipped.length ? `<p class="note" style="margin:6px 2px 0">סומנו כלא רלוונטי: ${skipped.map(a => `${esc(a.name)} (${a.gapsSkip.length}) <button class="lnk" data-gunskip="${esc(a.id)}">החזרה</button>`).join(' · ')}</p>` : ''}</section>`;
+}
+// The agent's own list on the Today screen: what to send to management and what to do alone.
+function myNeeds(k) {
+  const a = ag(k); if (!a) return ''; const g = gapsOf(a).filter(x => x.ask || x.self); if (!g.length) return '';
+  const boss = gapAdmin(); const asks = g.filter(x => x.ask);
+  const text = `היי ${firstName(boss?.name)}, אלה הפרטים שחסרו לי במערכת:\n${asks.map(x => '• ' + x.w + ': ').join('\n')}\n${firstName(a.name)}`;
+  return `<section class="sec"><h3>נדרש ממך <i>${g.length}</i></h3><div class="rows">${g.map(x => `<div class="mrow"><div class="grow"><b>${esc(x.l)}</b><div class="meta">${esc(x.ask ? 'לשלוח: ' + x.ask : x.self)}</div></div>${x.link ? `<a class="btn sm" href="${x.link}" target="_blank" rel="noopener">לאפליקציה</a>` : ''}</div>`).join('')}
+   ${asks.length && boss && k === me ? `<div class="mrow"><div class="grow meta">את ${asks.some(x => /תמונה/.test(x.w)) ? 'הפרטים והתמונה' : 'הפרטים'} שולחים ל${esc(firstName(boss.name))}, והוא מעדכן אותם במערכת.</div><a class="btn sm wa" href="${wa(boss.phone, text)}" target="_blank" rel="noopener">${ic('wa')}שליחה ל${esc(firstName(boss.name))}</a></div>` : ''}</div></section>`;
+}
+
 function taskRow(t) {
+  if (t.property_id && !t.client_id) {
+    const p = props[t.property_id]; const late = daysSince(t.due + 'T00:00:00');
+    return `<div class="mrow task"><div class="grow"><b>${esc(t.title)}</b>${t.due < todayISO() ? ` <span class="late">באיחור ${late === 1 ? 'יום' : late + ' ימים'}</span>` : ''}
+     <div class="meta">${p ? `<a href="#" data-open="${esc(p.id)}">${esc(p.title)}</a>${p.address ? ' · ' + esc(p.address) : ''}${p.exclUntil ? ' · בלעדיות עד ' + dmy(p.exclUntil) : ''}` : 'נכס שנמחק'}${isAdmin() && t.agent_key !== me ? ' · ' + esc(ag(t.agent_key)?.name || '') : ''}</div>
+     ${t.plan === 'excl' ? '<div class="meta">נחתם באפליקציית ההחתמות. להשלים חדרים, מ״ר, קומה ותמונות – ואז אפשר לשלוח ללקוחות ולפרסם באתר.</div>' : ''}
+     <div class="acts">${p ? `<button class="btn sm pri" data-pedit="${esc(p.id)}">${ic('edit')}להשלמת הנכס</button>` : ''}<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button><button class="btn sm q" data-tdo="later" data-tid="${t.id}">מחר</button></div></div></div>`;
+  }
   const c = clients[t.client_id]; const late = daysSince(t.due + 'T00:00:00');
   const act = t.action === 'whatsapp' ? `<button class="btn sm wa" data-tdo="wa" data-tid="${t.id}">${ic('wa')}הודעה</button>`
     : t.action === 'send' ? `<button class="btn sm wa" data-tdo="send" data-tid="${t.id}">${ic('wa')}שליחה</button>`
@@ -985,6 +1035,11 @@ function prStrip() {
   if (!wait.length && !manual) return '';
   return `<button class="strip" data-tab="print"><span><b>הדפסה:</b> ${wait.length ? `${wait.length} ${wait.length === 1 ? 'בקשה מחכה' : 'בקשות מחכות'} לאישורך` : ''}${firsts ? ` (${firsts === 1 ? 'אחת כבר נבדקה' : firsts + ' כבר נבדקו'} ע״י ${esc(firstName(ag(wait.find(r => r.first_by).first_by)?.name || ''))})` : ''}${manual ? (wait.length ? ' · ' : '') + 'יש מאושרות שעוד לא נשלחו' : ''}</span><span>›</span></button>`;
 }
+function gapStrip() {
+  if (!isAdmin() || TV.as) return '';
+  const n = A.filter(a => gapsOf(a).length).length;
+  return n ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ל-${n} ${n === 1 ? 'סוכן חסרים פרטים' : 'סוכנים חסרים פרטים'} (תמונה, רישיון, כניסה…)</span><span>›</span></button>` : '';
+}
 function viewToday() {
   const k = agentOf(); const who = ag(k); const due = dueTasks(k);
   const cl = myClients(k); const ready = cl.map(c => [c, readyFor(c)]).filter(([, x]) => x.length).sort((a, b) => b[1].length - a[1].length || b[1][0].s - a[1][0].s);
@@ -993,7 +1048,7 @@ function viewToday() {
   const doneToday = TASKS.filter(t => t.agent_key === k && t.status === 'done' && t.done_at && new Date(t.done_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) === todayISO()).length;
   const hour = +new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jerusalem' });
   const hi = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
-  const quiet = !due.length && !ready.length && !stale.length && !excl.length;
+  const quiet = !due.length && !ready.length && !stale.length && !excl.length && !(ag(k) && gapsOf(ag(k)).some(x => x.ask || x.self));
   const sec = (title, n, body, more = '') => `<section class="sec"><h3>${title}${n ? ` <i>${n}</i>` : ''}${more}</h3><div class="rows">${body}</div></section>`;
   const idle = isAdmin() && !TV.as ? A.filter(a => a.activated && a.id !== me && !ACTS.some(x => x.agent_key === a.id && new Date(x.created_at) > Date.now() - 7 * 864e5)).length : 0;
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
@@ -1001,7 +1056,9 @@ function viewToday() {
   ${prStrip()}
   ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
   ${idle ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ${idle} ${idle === 1 ? 'סוכן בלי פעילות' : 'סוכנים בלי פעילות'} השבוע</span><span>›</span></button>` : ''}
+  ${gapStrip()}
   ${due.length ? sec('משימות להיום', due.length, due.map(taskRow).join('')) : ''}
+  ${myNeeds(k)}
   ${ready.length ? sec('נכסים מוכנים לשליחה', ready.length, ready.slice(0, 5).map(([c, x]) => readyRow(c, x)).join(''), ready.length > 5 ? '<button class="lnk more" data-tab="clients">כל הלקוחות</button>' : '') : ''}
   ${stale.length ? sec('מחכים לקשר', stale.length, stale.slice(0, 5).map(c => { const d = daysSince(c.lastContact || c.created); return `<div class="mrow" data-cli="${esc(c.id)}"><div class="grow"><b>${esc(c.name)}</b><div class="meta">${c.lastContact ? `קשר אחרון לפני ${d} ימים` : `נוסף לפני ${d} ימים`}</div></div><button class="btn sm q" data-log="call" data-lc="${esc(c.id)}">דיברנו</button><button class="btn sm wa" data-revive="${esc(c.id)}">${ic('wa')}חידוש קשר</button></div>`; }).join('')) : ''}
   ${excl.length ? sec('בלעדיות שמסתיימת', excl.length, excl.map(p => `<div class="mrow" data-open="${esc(p.id)}"><div class="grow"><b>${esc(p.title)}</b><div class="meta">${daysSince(p.exclUntil) > 0 ? `הסתיימה לפני ${daysSince(p.exclUntil)} ימים` : `מסתיימת ב-${dmy(p.exclUntil)}`} · לשיחת הארכה</div></div><span class="chev">›</span></div>`).join('')) : ''}
@@ -1157,7 +1214,7 @@ async function boot() {
   if (!session) return loginSheet();
   const { data: prof, error } = await sb.from('crm_profiles').select('*').order('full_name');
   if (error) return loginSheet('שגיאה בטעינה: ' + error.message);
-  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
+  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id, gapsSkip: p.gaps_skip || [] }));
   meRow = A.find(a => a.uid === session.user.id);
   if (!meRow) { await sb.auth.signOut(); return loginSheet('החשבון לא מקושר לסוכן פעיל. פנו למנהל.'); }
   me = meRow.id; localStorage.setItem('kcrm-last', me);
@@ -1174,6 +1231,9 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-pick]'))) { e.stopPropagation(); const id = t.dataset.pick; sel.has(id) ? sel.delete(id) : sel.add(id); const c = t.closest('.card'); c.classList.toggle('picked', sel.has(id)); t.innerHTML = sel.has(id) ? ic('check') : ''; t.setAttribute('aria-pressed', sel.has(id)); selbar(); return; }
     if ((t = q('[data-mpick]'))) { e.stopPropagation(); const id = t.dataset.mpick; t.checked ? msel.add(id) : msel.delete(id); t.closest('.lc')?.classList.toggle('picked', t.checked); const c = $('.count'); selbar(); return; }
     if ((t = q('[data-munpick]'))) { msel.delete(t.dataset.munpick); const l = $('#sheet').dataset.lang; const ids = $('#sheet').dataset.ids.split(',').filter(x => x !== t.dataset.munpick); if (ids.length) { marketSendSheet(ids, $('#cliSel')?.value); if (l === 'en') { $('#sheet').dataset.lang = 'en'; rebuildMsg(); } } else { closeSheet(); render(); } selbar(); return; }
+    if ((t = q('[data-pedit]'))) { if (props[t.dataset.pedit]) editSheet(t.dataset.pedit); return; }
+    if ((t = q('[data-gskip]'))) { const [k, g] = t.dataset.gskip.split('|'); const a = ag(k); const next = [...new Set([...(a.gapsSkip || []), g])]; const { error } = await sb.from('crm_profiles').update({ gaps_skip: next }).eq('key', k); if (error) throw error; a.gapsSkip = next; toast('סומן כלא רלוונטי'); render(); return; }
+    if ((t = q('[data-gunskip]'))) { const a = ag(t.dataset.gunskip); const { error } = await sb.from('crm_profiles').update({ gaps_skip: [] }).eq('key', a.id); if (error) throw error; a.gapsSkip = []; render(); return; }
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
     if ((t = q('[data-tab]'))) { goTab(t.dataset.tab); return; }
