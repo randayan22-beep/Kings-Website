@@ -4,6 +4,20 @@ const SB = 'https://fqnvnaprmoujmxlizhva.supabase.co';
 const KEY = 'sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const sb = createClient(SB, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'kings-crm-auth' } });
 const emailOf = k => `${k}@agents.kings-jerusalem.com`;
+/* single login with the signing app (sign.kings-jerusalem.com): it reads this short-lived access token
+   from a cookie on the parent domain (or from the #crm= link of the החתמות button) and maps it to the agent. */
+const SHARED = /(^|\.)kings-jerusalem\.com$/.test(location.hostname);
+function shareSession(sess) {
+  if (!SHARED) return;
+  document.cookie = sess ? `kings_at=${encodeURIComponent(sess.access_token)}; Domain=.kings-jerusalem.com; Path=/; Max-Age=${Math.max(60, (sess.expires_at || 0) - Math.floor(Date.now() / 1000))}; Secure; SameSite=Lax`
+    : 'kings_at=; Domain=.kings-jerusalem.com; Path=/; Max-Age=0; Secure; SameSite=Lax';
+}
+sb.auth.onAuthStateChange((ev, sess) => { if (ev === 'SIGNED_OUT') shareSession(null); else if (sess) shareSession(sess); });
+document.addEventListener('click', async e => {
+  const l = e.target.closest('a.me.sign'); if (!l) return;
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) { e.preventDefault(); window.open('https://sign.kings-jerusalem.com/#crm=' + encodeURIComponent(session.access_token), '_blank', 'noopener'); }
+}, true);
 
 const SITE = 'https://www.kings-jerusalem.com/p/'; /* share link with photo preview in WhatsApp */
 const B44 = 'https://base44.app/api/apps/695ef89753c5a9fa95b0602f/files/';
@@ -646,8 +660,8 @@ async function decideInbox(id, decision, propId) {
 function viewTeam() {
   return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${teamTable()}
   <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
-  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
-   ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${a.activated ? 'קישור חדש' : ic('wa') + 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
+  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'} · קישור כניסה בוואטסאפ מחבר גם את אפליקציית ההחתמות</div></div>
+   ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${ic('wa')}${a.activated ? 'קישור כניסה' : 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
 }
 const back = (t, l) => `<button class="lnk backl" data-tab="${t}">‹ ${l}</button>`;
 async function invite(key) {
@@ -655,7 +669,7 @@ async function invite(key) {
   const { data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'invite', key } });
   if (error || !data?.token_hash) return fail(error || data, 'יצירת הקישור נכשלה');
   const link = `${location.origin}${location.pathname}#invite=${encodeURIComponent(data.token_hash)}`;
-  const text = `שלום ${a.name.split(' ')[0]}, זה הקישור שלך לכניסה ל-CRM של KINGS. לחץ עליו וקבע סיסמה (הקישור חד־פעמי ובתוקף כשעה):\n${link}`;
+  const text = `שלום ${a.name.split(' ')[0]}, זה קישור הכניסה האישי שלך למערכת של KINGS – ה-CRM ואפליקציית ההחתמות.\nלוחצים פעם אחת מהטלפון שלך ונכנסים, בלי סיסמה. הטלפון נשאר מחובר.\n(הקישור חד־פעמי ובתוקף כשעה – לא להעביר הלאה)\n${link}`;
   sheet(`<div class="sh"><h2>קישור הזמנה – ${esc(a.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <div class="form"><label class="full">ההודעה<textarea id="msg" style="min-height:150px">${esc(text)}</textarea></label></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${a.phone ? `<a class="btn wa" href="${wa(a.phone, text)}" target="_blank" rel="noopener">${ic('wa')}שליחה ל${esc(a.name.split(' ')[0])}</a>` : '<p class="note">אין מספר טלפון לסוכן – העתיקו ושלחו ידנית.</p>'}<button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
@@ -681,14 +695,14 @@ function bootSheet() {
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">הפעלה</button><button class="btn" type="button" data-a="toLogin">חזרה</button></div></form></div>`);
 }
 function pwSheet(first) {
-  sheet(`<div class="sh"><h2>${first ? 'ברוכים הבאים – קביעת סיסמה' : 'החלפת סיסמה'}</h2>${first ? '' : '<button class="x" data-a="close" aria-label="סגירה">×</button>'}</div><div class="sb">
+  sheet(`<div class="sh"><h2>${first ? 'סיסמה לכניסה ממכשיר אחר' : 'סיסמה לכניסה ממכשיר אחר'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <form id="pwform" class="form"><label>סיסמה (8 תווים לפחות)<input name="pw" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label><label>שוב<input name="pw2" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
-   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form><p class="note">מעכשיו נכנסים עם השם והסיסמה הזו. המכשיר נשאר מחובר.</p></div>`);
+   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form><p class="note">לא חובה: הסיסמה מאפשרת להיכנס גם ממחשב או ממכשיר אחר בלי לבקש קישור חדש מהמנהל.</p></div>`);
 }
 function meSheet() {
   const a = ag(me);
   sheet(`<div class="sh"><h2>${esc(a?.name || '')}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">החלפת סיסמה</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
    <p class="note" style="margin-top:22px;text-align:center"><button class="lnk" data-a="print" style="color:var(--mute);font-size:13px">הזמנת שמשוניות / כרטיסי ביקור</button></p></div>`);
 }
 
@@ -1102,7 +1116,6 @@ async function boot() {
   $('#app').innerHTML = '<div class="empty">טוען…</div>';
   try { await loadAll(); } catch (e) { return fail(e, 'טעינת הנתונים נכשלה'); }
   closeSheet(); render();
-  if (!session.user.user_metadata?.pw_set) pwSheet(true);
 }
 
 /* ---------- events ---------- */
@@ -1241,7 +1254,7 @@ document.addEventListener('submit', async e => {
     }
     if (f.id === 'lform') {
       const key = f.elements.key.value; const n = NAMES.find(x => x.key === key);
-      if (n && !n.activated) return toast('החשבון עוד לא הופעל – בקשו מהמנהל קישור הזמנה');
+      if (n && !n.activated) return toast('החשבון עוד לא הופעל – בקשו מהמנהל קישור כניסה בוואטסאפ');
       const { error } = await sb.auth.signInWithPassword({ email: emailOf(key), password: f.elements.pw.value });
       if (error) return toast(/invalid/i.test(error.message) ? 'סיסמה שגויה' : error.message);
       await boot(); return;
