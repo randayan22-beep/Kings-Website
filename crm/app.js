@@ -4,6 +4,20 @@ const SB = 'https://fqnvnaprmoujmxlizhva.supabase.co';
 const KEY = 'sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const sb = createClient(SB, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'kings-crm-auth' } });
 const emailOf = k => `${k}@agents.kings-jerusalem.com`;
+/* single login with the signing app (sign.kings-jerusalem.com): it reads this short-lived access token
+   from a cookie on the parent domain (or from the #crm= link of the החתמות button) and maps it to the agent. */
+const SHARED = /(^|\.)kings-jerusalem\.com$/.test(location.hostname);
+function shareSession(sess) {
+  if (!SHARED) return;
+  document.cookie = sess ? `kings_at=${encodeURIComponent(sess.access_token)}; Domain=.kings-jerusalem.com; Path=/; Max-Age=${Math.max(60, (sess.expires_at || 0) - Math.floor(Date.now() / 1000))}; Secure; SameSite=Lax`
+    : 'kings_at=; Domain=.kings-jerusalem.com; Path=/; Max-Age=0; Secure; SameSite=Lax';
+}
+sb.auth.onAuthStateChange((ev, sess) => { if (ev === 'SIGNED_OUT') shareSession(null); else if (sess) shareSession(sess); });
+document.addEventListener('click', async e => {
+  const l = e.target.closest('a.me.sign'); if (!l) return;
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) { e.preventDefault(); window.open('https://sign.kings-jerusalem.com/#crm=' + encodeURIComponent(session.access_token), '_blank', 'noopener'); }
+}, true);
 
 const SITE = 'https://www.kings-jerusalem.com/p/'; /* share link with photo preview in WhatsApp */
 const B44 = 'https://base44.app/api/apps/695ef89753c5a9fa95b0602f/files/';
@@ -65,7 +79,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
-  await loadToday();
+  await Promise.all([loadToday(), prLoad()]);
   loadedAt = Date.now();
   signThumbs();
 }
@@ -646,8 +660,8 @@ async function decideInbox(id, decision, propId) {
 function viewTeam() {
   return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${teamTable()}
   <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
-  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
-   ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${a.activated ? 'קישור חדש' : ic('wa') + 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
+  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'} · קישור כניסה בוואטסאפ מחבר גם את אפליקציית ההחתמות</div></div>
+   ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${ic('wa')}${a.activated ? 'קישור כניסה' : 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
 }
 const back = (t, l) => `<button class="lnk backl" data-tab="${t}">‹ ${l}</button>`;
 async function invite(key) {
@@ -655,7 +669,7 @@ async function invite(key) {
   const { data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'invite', key } });
   if (error || !data?.token_hash) return fail(error || data, 'יצירת הקישור נכשלה');
   const link = `${location.origin}${location.pathname}#invite=${encodeURIComponent(data.token_hash)}`;
-  const text = `שלום ${a.name.split(' ')[0]}, זה הקישור שלך לכניסה ל-CRM של KINGS. לחץ עליו וקבע סיסמה (הקישור חד־פעמי ובתוקף כשעה):\n${link}`;
+  const text = `שלום ${a.name.split(' ')[0]}, זה קישור הכניסה האישי שלך למערכת של KINGS – ה-CRM ואפליקציית ההחתמות.\nלוחצים פעם אחת מהטלפון שלך ונכנסים, בלי סיסמה. הטלפון נשאר מחובר.\n(הקישור חד־פעמי ובתוקף כשעה – לא להעביר הלאה)\n${link}`;
   sheet(`<div class="sh"><h2>קישור הזמנה – ${esc(a.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <div class="form"><label class="full">ההודעה<textarea id="msg" style="min-height:150px">${esc(text)}</textarea></label></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${a.phone ? `<a class="btn wa" href="${wa(a.phone, text)}" target="_blank" rel="noopener">${ic('wa')}שליחה ל${esc(a.name.split(' ')[0])}</a>` : '<p class="note">אין מספר טלפון לסוכן – העתיקו ושלחו ידנית.</p>'}<button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
@@ -681,14 +695,173 @@ function bootSheet() {
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">הפעלה</button><button class="btn" type="button" data-a="toLogin">חזרה</button></div></form></div>`);
 }
 function pwSheet(first) {
-  sheet(`<div class="sh"><h2>${first ? 'ברוכים הבאים – קביעת סיסמה' : 'החלפת סיסמה'}</h2>${first ? '' : '<button class="x" data-a="close" aria-label="סגירה">×</button>'}</div><div class="sb">
+  sheet(`<div class="sh"><h2>${first ? 'סיסמה לכניסה ממכשיר אחר' : 'סיסמה לכניסה ממכשיר אחר'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <form id="pwform" class="form"><label>סיסמה (8 תווים לפחות)<input name="pw" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label><label>שוב<input name="pw2" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
-   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form><p class="note">מעכשיו נכנסים עם השם והסיסמה הזו. המכשיר נשאר מחובר.</p></div>`);
+   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form><p class="note">לא חובה: הסיסמה מאפשרת להיכנס גם ממחשב או ממכשיר אחר בלי לבקש קישור חדש מהמנהל.</p></div>`);
 }
 function meSheet() {
   const a = ag(me);
   sheet(`<div class="sh"><h2>${esc(a?.name || '')}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}<button class="btn" data-a="pw">החלפת סיסמה</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div></div>`);
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
+   <p class="note" style="margin-top:22px;text-align:center"><button class="lnk" data-a="print" style="color:var(--mute);font-size:13px">הזמנת שמשוניות / כרטיסי ביקור</button></p></div>`);
+}
+
+
+/* ---------- print requests: window signs (שמשוניות) and business cards → admin approves → order email to the printer ----------
+   Pilot: an admin who is not the final approver (PRINT_FINAL on the server, default Ran) gives a first approval or rejection;
+   the email goes out only when the final approver approves. */
+let PRN = [];
+const PR = { mod: null, G: null, kind: 'sign', variant: '', for: '', cfg: null, sending: false };
+const PR_ST = { pending: ['ממתין לאישור', 'b-st'], approved: ['אושר – לשליחה ידנית', 'b-ex'], sent: ['נשלח לדפוס', 'b-site'], rejected: ['לא אושר', 'b-off'], cancelled: ['בוטל', 'b-off'] };
+const PR_LBL = { name_he: 'שם בעברית', title: 'תפקיד (בעברית)', name_en: 'שם באנגלית', phone: 'טלפון', email: 'מייל', license: 'מספר רישיון תיווך', hood: 'שכונה', price: 'מחיר כפי שיודפס', facts: 'פרטים בשורה אחת', desc: 'תיאור קצר (עד 3 שורות)' };
+const PR_KINDS = [['sign', 'שמשונית'], ['card', 'כרטיסים'], ['flyer', 'פלייר'], ['rollup', 'רול-אפ']];
+const PR_QTY = { card: [250, 500, 1000], flyer: [100, 250, 500, 1000], rollup: [1, 2] };
+/* flyer: text and photos taken from an office property */
+function prFromProp(p) {
+  if (!p) return {};
+  const facts = [p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', p.floor != null && p.floor !== '' && 'קומה ' + p.floor, p.deal === 'השכרה' ? 'להשכרה' : 'למכירה'].filter(Boolean).join(' · ');
+  return { hood: p.hood || '', title: p.title || '', price: p.price ? '₪' + Number(p.price).toLocaleString('en-US') : '', facts,
+    desc: String(p.desc || '').split(/\n+/).map(x => x.trim()).filter(Boolean).join(' · ').slice(0, 420), photos: (p.photos || []).slice(0, 3).map(purl) };
+}
+const prFlyerProps = k => all().filter(p => p.status !== 'נמכר' && (p.photos || []).length).sort((a, b) => (b.owner === k) - (a.owner === k) || String(b.created).localeCompare(String(a.created)));
+const prThumb = u => 'https://wsrv.nl/?url=' + encodeURIComponent(u) + '&w=700&output=jpg&q=70';
+async function prLoad() { const { data, error } = await sb.from('crm_print_requests').select('*').order('created_at', { ascending: false }).limit(300); PRN = error ? [] : data; }
+async function prAssets() {
+  if (!PR.mod) { PR.mod = await import('./print-layout.js'); PR.G = await (await fetch(new URL('print/glyphs.json', import.meta.url))).json(); }
+  if (!PR.cfg) { try { const r = await fetch('/api/print?config=1', { headers: await authHdr() }); PR.cfg = r.ok ? await r.json() : { final: ['ran'] }; } catch (_) { PR.cfg = { final: ['ran'] }; } }
+  return PR.mod;
+}
+const prFinal = () => (PR.cfg?.final || ['ran']).includes(me);
+const prBg = n => new URL(`print/${n}.jpg`, import.meta.url).href;
+async function authHdr() { const { data: { session } } = await sb.auth.getSession(); return { Authorization: 'Bearer ' + session.access_token }; }
+function prDefaults(k, kind, variant) {
+  const a = ag(k) || {}; const last = PRN.find(r => r.agent_key === k && r.kind === kind);
+  const base = { phone: PR.mod.fmtPhone(a.phone), name_en: a.nameEn || '', name_he: a.name || '', title: 'מומחה ויועץ נדל״ן', email: '', license: a.license || '' };
+  const d = { ...base, ...(last?.details || {}) };
+  if (kind === 'sign') return { ...d, variant: variant || 'sale', size: '120x80', qty: 5, rings: true };
+  if (kind === 'card') return { ...d, variant: variant || 'classic', size: '90x50', qty: 500 };
+  if (kind === 'rollup') return { ...d, variant: 'openhouse', size: '85x200', qty: 1 };
+  const prop = props[PR.prop] || prFlyerProps(k)[0]; PR.prop = prop?.id || '';
+  const fp = prFromProp(prop); if (!PR.photos || PR.photosFor !== PR.prop) { PR.photos = fp.photos || []; PR.photosFor = PR.prop; }
+  return { ...d, ...fp, photos: PR.photos, variant: 'a5', size: 'A5', qty: 250 };
+}
+function prDesc(r) {
+  if (r.kind === 'flyer') return `${r.qty} פליירים A5 – ${r.details?.title || ''}`;
+  if (r.kind === 'rollup') return `רול-אפ בית פתוח${r.qty > 1 ? ' ×' + r.qty : ''}`;
+  return r.kind === 'sign' ? `${r.qty} שמשוניות ${r.size.replace('x', '×')}${r.details?.rings === false ? '' : ' עם טבעות'} · ${r.variant === 'rent' ? 'להשכרה' : 'למכירה'}` : `${r.qty} כרטיסי ביקור${r.variant === 'modern' ? ' (עיצוב חדש)' : ''}`;
+}
+function prSvg(kind, variant, vals) { const M = PR.mod; if (!M) return ''; const p = M.previewSvgs(PR.G, kind, variant, { ...vals, photos: (vals.photos || []).map(prThumb) }, n => new URL('print/' + M.BG(n), import.meta.url).href); return p.length > 1 ? `<div class="prcards">${p.join('')}</div>` : p[0]; }
+const prLastDays = (k, kind) => { const r = PRN.find(x => x.agent_key === k && x.kind === kind && x.status === 'sent'); return r ? daysSince(r.sent_at || r.decided_at) : null; };
+async function printSheet(kind = PR.kind, forKey = PR.for || me, variant) {
+  await prAssets(); PR.kind = kind; PR.for = forKey;
+  const d = prDefaults(forKey, kind, variant); PR.variant = d.variant;
+  const open = PRN.find(r => r.agent_key === forKey && r.kind === kind && r.status === 'pending');
+  const mine = PRN.filter(r => r.agent_key === me).slice(0, 8); const ago = prLastDays(forKey, kind);
+  const inp = n => `<label${n === 'title' ? '' : ''}>${PR_LBL[n]}<input name="${n}" value="${esc(d[n] || '')}"${['phone', 'name_en', 'email', 'license'].includes(n) ? ' dir="ltr"' : ''}${n === 'email' ? ' type="email"' : n === 'license' ? ' inputmode="numeric"' : ''}></label>`;
+  const vseg = Object.entries(PR.mod.PRINT[kind].variants).map(([v, o]) => `<label class="segr"><input type="radio" name="variant" value="${v}" ${d.variant === v ? 'checked' : ''}><span>${o.label}</span></label>`).join('');
+  sheet(`<div class="sh"><h2>הזמנת דפוס</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <div class="seg">${PR_KINDS.map(([k, l]) => `<button type="button" class="${kind === k ? 'on' : ''}" data-prkind="${k}">${l}</button>`).join('')}</div>
+   ${open ? `<div class="crumb"><span>כבר יש ${forKey === me ? 'לך' : 'לסוכן'} בקשה שממתינה: ${esc(prDesc(open))}. אפשר לבטל אותה ולשלוח חדשה.</span></div>` : ''}
+   ${ago !== null ? `<p class="note" style="margin:0 0 8px">הזמנה אחרונה נשלחה לפני ${ago} ימים.</p>` : ''}
+   <div id="prprev" class="prprev ${kind}">${prSvg(kind, d.variant, d)}</div><p id="prwarn" class="note" style="color:#9b1c1c"></p>
+   <form id="prform" class="form" data-kind="${kind}">
+    ${isAdmin() ? `<label class="full">עבור<select name="for">${A.map(a => `<option value="${a.id}" ${a.id === forKey ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}
+    ${Object.keys(PR.mod.PRINT[kind].variants).length > 1 ? `<div class="full"><div class="seg" style="margin:0">${vseg}</div></div>` : `<input type="hidden" name="variant" value="${d.variant}">`}
+    ${kind === 'flyer' ? `<label class="full">נכס<select name="prop">${prFlyerProps(forKey).map(p => `<option value="${esc(p.id)}" ${p.id === PR.prop ? 'selected' : ''}>${esc(p.title)}${p.owner !== forKey ? ' · ' + esc(ag(p.owner)?.name || '') : ''}</option>`).join('')}</select></label>
+     <div class="full prphotos"><span class="meta">תמונות (לחיצה בוחרת ומסדרת – עד 3, הראשונה גדולה):</span><div>${(props[PR.prop]?.photos || []).map(x => { const u = purl(x); const i = PR.photos.indexOf(u); return `<button type="button" class="prph ${i >= 0 ? 'on' : ''}" data-prph="${esc(u)}"><img src="${esc(thumb(x, 160))}" alt="">${i >= 0 ? `<i>${i + 1}</i>` : ''}</button>`; }).join('')}</div></div>
+     ${PR.mod.INPUTS['flyer/a5'].map(n => n === 'desc' ? `<label class="full">${PR_LBL.desc}<textarea name="desc" rows="3">${esc(d.desc || '')}</textarea></label>` : inp(n)).join('')}
+     <label>כמות<select name="qty">${PR_QTY.flyer.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label><input type="hidden" name="size" value="A5">`
+    : kind === 'rollup' ? `${PR.mod.INPUTS['rollup/openhouse'].map(inp).join('')}<label>כמות<select name="qty">${PR_QTY.rollup.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label><input type="hidden" name="size" value="85x200"><p class="note full" style="margin:0">רול-אפ 85×200 ס״מ כולל מתקן ותיק נשיאה.</p>`
+    : kind === 'sign' ? `
+     <label>גודל<select name="size">${Object.entries(PR.mod.PRINT.sign.sizes).map(([v, o]) => `<option value="${v}">${o.label}</option>`).join('')}</select></label>
+     <label>כמות<input name="qty" type="number" min="1" max="30" value="${d.qty}" inputmode="numeric"></label>
+     <div id="prin" class="form full" style="margin:0">${PR.mod.INPUTS['sign/' + d.variant].map(inp).join('')}</div>
+     <label class="full chk"><input type="checkbox" name="rings" ${d.rings === false ? '' : 'checked'}> עם טבעות לתלייה</label>`
+    : `<div id="prin" class="form full" style="margin:0">${['name_he', 'title', 'name_en', 'phone', 'email', 'license'].map(n => `<div data-in="${n}" ${PR.mod.INPUTS['card/' + d.variant].includes(n) ? '' : 'hidden'}>${inp(n)}</div>`).join('')}</div>
+     <label>כמות<select name="qty">${PR_QTY.card.map(n => `<option ${n === d.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
+    <label class="full">הערה למנהל (לא חובה)<input name="note" placeholder="למשל: למה צריך עכשיו"></label>
+    <div class="full"><button class="btn pri" type="submit" ${open ? 'disabled' : ''}>שליחה לאישור</button></div></form>
+   <p class="note">אחרי אישור ההזמנה נשלחת לשלטי המעצב עם קובץ PDF מוכן להדפסה.</p>
+   ${mine.length ? `<h3 class="vt" style="font-size:16px;margin-top:18px">הבקשות שלי</h3><div class="rows">${mine.map(prRow).join('')}</div>` : ''}</div>`);
+  prPreview();
+}
+function prVals(f) {
+  const d = Object.fromEntries(new FormData(f)); const kind = f.dataset.kind; const variant = d.variant;
+  const keys = PR.mod.INPUTS[kind + '/' + variant]; const details = {};
+  for (const k of keys) details[k] = (d[k] || '').trim();
+  if (kind === 'sign') details.rings = !!f.elements.rings?.checked;
+  if (kind === 'flyer') details.photos = [...(PR.photos || [])];
+  return { kind, variant, size: d.size || '90x50', qty: Math.max(1, +d.qty || 1), details, note: d.note?.trim() || null, agent_key: d.for || me, property_id: kind === 'flyer' ? (d.prop || null) : null };
+}
+function prPreview() {
+  const f = $('#prform'); if (!f || !PR.mod) return; const v = prVals(f);
+  if (v.kind === 'card') f.querySelectorAll('[data-in]').forEach(el => { el.hidden = !PR.mod.INPUTS['card/' + v.variant].includes(el.dataset.in); });
+  $('#prprev').innerHTML = prSvg(v.kind, v.variant, v.details);
+  const miss = PR.mod.missing(PR.G, v.kind, v.variant, v.details);
+  $('#prwarn').textContent = miss.length ? `התווים ${miss.join(' ')} לא יודפסו – כדאי לכתוב בלעדיהם` : '';
+}
+const prFirst = r => r.first_by ? `${esc(firstName(ag(r.first_by)?.name || r.first_by))} ${r.first_decision === 'rejected' ? 'לא אישר' + (r.first_reason ? ': ' + esc(r.first_reason) : '') : 'אישר ✓'}` : '';
+function prRow(r) {
+  const [st, cls] = PR_ST[r.status] || [r.status, 'b-off']; const a = ag(r.agent_key);
+  return `<div class="mrow"><div class="grow"><b>${esc(prDesc(r))}</b> <span class="b ${cls}">${st}</span>
+   <div class="meta">${esc(r.details?.name_he || a?.name || '')} · ${esc(dmy(r.created_at))}${r.reject_reason ? ' · ' + esc(r.reject_reason) : ''}${r.status === 'sent' ? ' · נשלח ' + esc(dmy(r.sent_at)) : ''}${isAdmin() && r.first_by ? ' · ' + prFirst(r) : ''}</div></div>
+   ${r.status === 'pending' && r.agent_key === me && !r.first_by ? `<button class="btn sm q" data-prcancel="${r.id}">ביטול</button>` : ''}</div>`;
+}
+function viewPrint() {
+  if (!PR.mod || !PR.cfg) { prAssets().then(() => tab === 'print' && render()); return `${back('today', 'היום')}<div class="empty">טוען…</div>`; }
+  const fin = prFinal();
+  const pend = PRN.filter(r => r.status === 'pending'), appr = PRN.filter(r => r.status === 'approved'), done = PRN.filter(r => ['sent', 'rejected', 'cancelled'].includes(r.status)).slice(0, 25);
+  const card = r => {
+    const acts = fin ? `<button class="btn sm pri" data-prok="${r.id}">אישור ושליחה לדפוס</button><button class="btn sm q" data-prno="${r.id}">לא לאשר</button>`
+      : r.first_by ? `<span class="meta">${r.first_by === me ? (r.first_decision === 'rejected' ? 'סימנת: לא לאשר' : 'אישרת') + ' – מחכה לאישור של רן' : prFirst(r)}</span><button class="btn sm q" data-prundo="${r.id}">שינוי</button>`
+      : `<button class="btn sm pri" data-pr1="${r.id}">אישור</button><button class="btn sm q" data-prno="${r.id}">לא לאשר</button>`;
+    return `<div class="prq"><div class="prth ${r.kind}">${prSvg(r.kind, r.variant, r.details)}</div><div class="grow"><b>${esc(prDesc(r))}</b>
+    <div class="meta">${esc(ag(r.agent_key)?.name || r.agent_key)} · ${esc(dmy(r.created_at))}${r.kind === 'sign' ? ' · ' + esc(PR.mod.fmtPhone(r.details?.phone)) : ''}</div>${r.note ? `<div class="meta">הערה: ${esc(r.note)}</div>` : ''}
+    ${fin && r.first_by ? `<div class="first ${r.first_decision}">${prFirst(r)}</div>` : ''}
+    ${r.send_error ? `<div class="meta" style="color:#9b1c1c">השליחה נכשלה: ${esc(r.send_error.slice(0, 140))}</div>` : ''}
+    <div class="acts">${acts}<button class="btn sm q" data-prpdf="${r.id}">PDF</button></div></div></div>`;
+  };
+  const head = fin ? (PR.cfg.mail ? `באישור שלך נשלח מייל אוטומטית אל <b dir="ltr">${esc(PR.cfg.to)}</b> (שלטי המעצב) עם קבצי ה-PDF.` : `שליחה אוטומטית עוד לא הוגדרה: באישור שלך ייפתח מייל מוכן אל <b dir="ltr">${esc(PR.cfg.to || '')}</b> וקבצי ה-PDF לצירוף.`)
+    : 'האישור שלך עובר לרן, והמייל לדפוס יוצא אחרי האישור שלו.';
+  return `${back('today', 'היום')}<h2 class="vt">אישורי הדפסה</h2>
+  <div class="crumb"><span>${head}</span></div>
+  <section class="sec"><h3>ממתינות לאישור${pend.length ? ` <i>${pend.length}</i>` : ''}${fin && pend.length > 1 ? `<button class="btn sm pri" style="margin-inline-start:auto" data-prokall="1">אישור הכל במייל אחד</button>` : ''}</h3>
+   ${pend.length ? pend.map(card).join('') : '<div class="rows"><div class="mrow"><span class="meta">אין בקשות שמחכות.</span></div></div>'}</section>
+  ${fin && appr.length ? `<section class="sec"><h3>אושרו – לשליחה ידנית <i>${appr.length}</i><button class="btn sm" style="margin-inline-start:auto" data-prmanual="1">פתיחת מייל + קבצים</button></h3><div class="rows">${appr.map(prRow).join('')}</div></section>` : ''}
+  <section class="sec"><h3>היסטוריה</h3><div class="rows">${done.length ? done.map(prRow).join('') : '<div class="mrow"><span class="meta">עוד אין.</span></div>'}</div></section>
+  <section class="sec"><h3>הזמנה חדשה</h3><div class="rows"><div class="mrow"><span class="grow meta">אפשר להזמין גם עבור סוכן אחר.</span><button class="btn sm" data-a="print">${ic('plus')}הזמנה</button></div></div></section>`;
+}
+async function prApprove(ids) {
+  if (PR.sending) return; PR.sending = true; toast('שולח…');
+  try {
+    const r = await fetch('/api/print', { method: 'POST', headers: { ...(await authHdr()), 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve', ids }) });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(o.error === 'send_failed' ? 'המייל לא נשלח – ' + (o.detail || '') : o.error === 'final_only' ? 'רק רן שולח לדפוס בשלב הזה' : (o.error || r.status));
+    await prLoad(); render();
+    if (o.mode === 'sent') toast(`נשלח לדפוס ✓ (${o.n === 1 ? 'פריט אחד' : o.n + ' פריטים'})`);
+    else prManualSheet(o);
+  } finally { PR.sending = false; }
+}
+async function prFirstDecide(id, decision, reason = null) {
+  const { error } = await sb.from('crm_print_requests').update({ first_by: decision ? me : null, first_at: decision ? new Date().toISOString() : null, first_decision: decision, first_reason: reason }).eq('id', id).eq('status', 'pending');
+  if (error) throw error; await prLoad(); render();
+}
+async function prPdf(id) {
+  const r = await fetch('/api/print?id=' + id, { headers: await authHdr() }); if (!r.ok) throw new Error('PDF ' + r.status);
+  const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'print.pdf';
+  return new File([await r.blob()], name, { type: 'application/pdf' });
+}
+async function prManualSheet(o) {
+  if (!o) { const rows = PRN.filter(r => r.status === 'approved'); if (!rows.length) return; const r = await fetch('/api/print', { method: 'POST', headers: { ...(await authHdr()), 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve', ids: rows.map(x => x.id) }) }); o = await r.json(); if (!r.ok) throw new Error(o.error || r.status); }
+  PR.manual = o;
+  const mailto = `mailto:${o.to}?${o.cc?.length ? 'cc=' + encodeURIComponent(o.cc.join(',')) + '&' : ''}subject=${encodeURIComponent(o.subject)}&body=${encodeURIComponent(o.body)}`;
+  sheet(`<div class="sh"><h2>שליחה לדפוס</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <p class="note" style="margin-top:0">השליחה האוטומטית עוד לא הוגדרה, אז זה בשני צעדים:</p>
+   <div class="rows">
+    <div class="mrow"><div class="grow"><b>1. שיתוף הקבצים והמייל</b><div class="meta">בטלפון: נפתח מסך שיתוף – בוחרים Gmail, הקבצים כבר מצורפים</div></div><button class="btn sm pri" data-a="prShare">שיתוף</button></div>
+    <div class="mrow"><div class="grow"><b>או: מייל + הורדת קבצים</b><div class="meta">${o.files.map(esc).join(' · ')}</div></div><button class="btn sm" data-a="prDl">הורדה</button><a class="btn sm" href="${esc(mailto)}">מייל</a></div>
+    <div class="mrow"><div class="grow"><b>2. אחרי השליחה</b></div><button class="btn sm" data-a="prMarkSent">סימון כנשלח</button></div></div>
+   <label class="full" style="display:block;margin-top:12px;font-size:13px;color:var(--mute)">תוכן המייל<textarea readonly rows="9" style="width:100%">${esc(o.body)}</textarea></label></div>`);
 }
 
 /* ---------- "היום": daily work for each agent ---------- */
@@ -803,6 +976,14 @@ function teamTable() {
    ${rows.map(r => `<tr class="${r.week ? '' : 'idle'}"><td><button class="lnk" data-tvas="${r.a.id}">${esc(r.a.name)}</button>${r.a.activated ? '' : ' <small style="color:var(--mute)">(לא הופעל)</small>'}</td><td>${r.cl}</td><td>${r.due}</td><td>${r.late ? `<b style="color:#9b1c1c">${r.late}</b>` : 0}</td><td>${r.ready}</td><td>${r.week}</td><td>${r.last ? dmy(r.last) : '—'}</td><td>${r.a.id !== me && r.a.phone ? `<button class="btn sm wa" data-nudge="${r.a.id}" data-n="${r.due}|${r.ready}">${ic('wa')}לעורר</button>` : ''}</td></tr>`).join('')}
    </tbody></table></div></div></section>`;
 }
+function prStrip() {
+  if (!isAdmin() || TV.as) return '';
+  const fin = (PR.cfg?.final || ['ran']).includes(me);
+  const wait = PRN.filter(r => r.status === 'pending' && (fin || !r.first_by)); const firsts = wait.filter(r => r.first_by).length;
+  const manual = fin && PRN.some(r => r.status === 'approved');
+  if (!wait.length && !manual) return '';
+  return `<button class="strip" data-tab="print"><span><b>הדפסה:</b> ${wait.length ? `${wait.length} ${wait.length === 1 ? 'בקשה מחכה' : 'בקשות מחכות'} לאישורך` : ''}${firsts ? ` (${firsts === 1 ? 'אחת כבר נבדקה' : firsts + ' כבר נבדקו'} ע״י ${esc(firstName(ag(wait.find(r => r.first_by).first_by)?.name || ''))})` : ''}${manual ? (wait.length ? ' · ' : '') + 'יש מאושרות שעוד לא נשלחו' : ''}</span><span>›</span></button>`;
+}
 function viewToday() {
   const k = agentOf(); const who = ag(k); const due = dueTasks(k);
   const cl = myClients(k); const ready = cl.map(c => [c, readyFor(c)]).filter(([, x]) => x.length).sort((a, b) => b[1].length - a[1].length || b[1][0].s - a[1][0].s);
@@ -816,6 +997,8 @@ function viewToday() {
   const idle = isAdmin() && !TV.as ? A.filter(a => a.activated && a.id !== me && !ACTS.some(x => x.agent_key === a.id && new Date(x.created_at) > Date.now() - 7 * 864e5)).length : 0;
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
   <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
+  ${prStrip()}
+  ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
   ${idle ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ${idle} ${idle === 1 ? 'סוכן בלי פעילות' : 'סוכנים בלי פעילות'} השבוע</span><span>›</span></button>` : ''}
   ${due.length ? sec('משימות להיום', due.length, due.map(taskRow).join('')) : ''}
   ${ready.length ? sec('נכסים מוכנים לשליחה', ready.length, ready.slice(0, 5).map(([c, x]) => readyRow(c, x)).join(''), ready.length > 5 ? '<button class="lnk more" data-tab="clients">כל הלקוחות</button>' : '') : ''}
@@ -902,10 +1085,10 @@ function render() {
   const n = INBOX.length;
   const dn = dueTasks(me).length;
   const tabs = [['today', 'היום' + (dn ? `<i>${dn}</i>` : '')], ['props', 'נכסים' + (n ? `<i>${n}</i>` : '')], ['clients', 'לקוחות'], ['market', 'שוק']];
-  const on = { inbox: 'props', recruit: 'market', team: 'today' }[tab] || tab;
+  const on = { inbox: 'props', recruit: 'market', team: 'today', print: 'today' }[tab] || tab;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${on === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
-  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam }[tab]();
+  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint }[tab]();
   $('#app').classList.toggle('slim', tab !== 'props');
   $('#fab').style.display = tab === 'props' ? '' : 'none'; selbar();
 }
@@ -926,14 +1109,13 @@ async function boot() {
   if (!session) return loginSheet();
   const { data: prof, error } = await sb.from('crm_profiles').select('*').order('full_name');
   if (error) return loginSheet('שגיאה בטעינה: ' + error.message);
-  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
+  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id }));
   meRow = A.find(a => a.uid === session.user.id);
   if (!meRow) { await sb.auth.signOut(); return loginSheet('החשבון לא מקושר לסוכן פעיל. פנו למנהל.'); }
   me = meRow.id; localStorage.setItem('kcrm-last', me);
   $('#app').innerHTML = '<div class="empty">טוען…</div>';
   try { await loadAll(); } catch (e) { return fail(e, 'טעינת הנתונים נכשלה'); }
   closeSheet(); render();
-  if (!session.user.user_metadata?.pw_set) pwSheet(true);
 }
 
 /* ---------- events ---------- */
@@ -966,6 +1148,16 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-log]'))) { e.preventDefault(); const cid = t.dataset.lc; if (t.dataset.log === 'call' && q('#app')) { await logActivity(cid, 'call'); render(); toast('נרשם: ' + clients[cid].name); } else logSheet(cid, t.dataset.log); return; }
     if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
+    if ((t = q('[data-prkind]'))) { const f = $('#prform'); await printSheet(t.dataset.prkind, f?.elements.for?.value || PR.for || me); return; }
+    if ((t = q('[data-prph]'))) { const u = t.dataset.prph; const i = PR.photos.indexOf(u); if (i >= 0) PR.photos.splice(i, 1); else if (PR.photos.length < 3) PR.photos.push(u); else return toast('עד 3 תמונות'); const f = $('#prform'); const keep = Object.fromEntries(new FormData(f)); await printSheet('flyer', keep.for || PR.for); const f2 = $('#prform'); for (const [k, v] of Object.entries(keep)) if (f2.elements[k] && !['prop', 'for'].includes(k) && f2.elements[k].type !== 'radio') f2.elements[k].value = v; prPreview(); return; }
+    if ((t = q('[data-pr1]'))) { await prFirstDecide(t.dataset.pr1, 'approved'); toast('אושר – עבר לרן'); return; }
+    if ((t = q('[data-prundo]'))) { await prFirstDecide(t.dataset.prundo, null); return; }
+    if ((t = q('[data-prok]'))) { await prApprove([t.dataset.prok]); return; }
+    if ((t = q('[data-prokall]'))) { await prApprove(PRN.filter(r => r.status === 'pending').map(r => r.id)); return; }
+    if ((t = q('[data-prmanual]'))) { await prManualSheet(); return; }
+    if ((t = q('[data-prpdf]'))) { const w = window.open('', '_blank'); const f = await prPdf(t.dataset.prpdf); const u = URL.createObjectURL(f); if (w) w.location = u; else location.href = u; return; }
+    if ((t = q('[data-prno]'))) { const why = prompt('סיבה (תוצג לסוכן, לא חובה):', ''); if (why === null) return; if (!prFinal()) { await prFirstDecide(t.dataset.prno, 'rejected', why || null); toast('נרשם – רן יראה את זה'); return; } const { error } = await sb.from('crm_print_requests').update({ status: 'rejected', reject_reason: why || null, decided_by: me, decided_at: new Date().toISOString() }).eq('id', t.dataset.prno); if (error) throw error; await prLoad(); render(); toast('הבקשה לא אושרה'); return; }
+    if ((t = q('[data-prcancel]'))) { const { error } = await sb.from('crm_print_requests').update({ status: 'cancelled' }).eq('id', t.dataset.prcancel); if (error) throw error; await prLoad(); printSheet(); toast('הבקשה בוטלה'); return; }
     if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if ((t = q('[data-nudge]'))) { const a2 = ag(t.dataset.nudge); const [d, r] = t.dataset.n.split('|'); window.open(wa(a2.phone, `היי ${firstName(a2.name)}, מחכים לך ב-CRM: ${d} משימות להיום ו-${r} לקוחות עם נכסים מוכנים לשליחה.\nhttps://crm.kings-jerusalem.com`), '_blank', 'noopener'); return; }
     if ((t = q('a[href="#"][data-cli]'))) { e.preventDefault(); clientDetail(t.dataset.cli); return; }
@@ -996,6 +1188,10 @@ document.addEventListener('click', async e => {
     if (a === 'mfilter') filterSheet(el.dataset.kind);
     if (a === 'mclear') { Object.assign(el.dataset.kind === 'props' ? F : MF, clone(FL0)); MF.shown = 60; closeSheet(); render(); }
     if (a === 'pw') pwSheet(false);
+    if (a === 'print') await printSheet(undefined, me);
+    if (a === 'prShare') { const fs = []; for (const id of PR.manual.ids) fs.push(await prPdf(id)); const data = { files: fs, title: PR.manual.subject, text: PR.manual.body }; if (navigator.canShare?.(data)) await navigator.share(data).catch(() => { }); else toast('השיתוף לא נתמך כאן – השתמשו ב"הורדה" ו"מייל"'); }
+    if (a === 'prDl') { for (const id of PR.manual.ids) { const f = await prPdf(id); const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = f.name; document.body.append(l); l.click(); l.remove(); } }
+    if (a === 'prMarkSent') { const now = new Date().toISOString(); const { error } = await sb.from('crm_print_requests').update({ status: 'sent', sent_at: now }).in('id', PR.manual.ids); if (error) throw error; await prLoad(); closeSheet(); render(); toast('סומן כנשלח ✓'); }
     if (a === 'reload') { closeSheet(); await loadAll(); render(); toast('עודכן'); }
     if (a === 'logout') { await sb.auth.signOut(); me = ''; location.reload(); }
     if (a === 'autofill') { const o = parseListing($('#pasteTxt').value); const f = $('#pform'); for (const [k, v] of Object.entries(o)) { const x = f.elements[k]; if (!x || x instanceof RadioNodeList) continue; if (x.type === 'checkbox') x.checked = !!v; else x.value = v; } if (!f.elements.desc.value) f.elements.desc.value = $('#pasteTxt').value; toast(Object.keys(o).length ? 'מולאו ' + Object.keys(o).length + ' שדות – כדאי לבדוק' : 'לא זוהו פרטים'); }
@@ -1008,6 +1204,9 @@ document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
+    if (t.name === 'prop' && t.closest('#prform')) { PR.prop = t.value; PR.photos = null; await printSheet('flyer', $('#prform').elements.for?.value || PR.for); return; }
+    if (t.name === 'for' && t.closest('#prform')) { await printSheet($('#prform').dataset.kind, t.value, $('#prform').elements.variant.value); return; }
+    if (t.closest?.('#prform')) { prPreview(); return; }
         if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
     if (t.id === 'impFile' && t.files[0]) { const f = t.files[0]; if (f.size > 30e6) return toast('הקובץ גדול מדי'); const txt = await f.text(); const list = /BEGIN:VCARD/i.test(txt) ? parseVcf(txt) : parseCsv(txt); if (!list.length) return toast('לא נמצאו אנשי קשר בקובץ'); loadContacts(list); return; }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
@@ -1020,6 +1219,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.closest?.('#prform')) { prPreview(); return; }
   if (el.classList?.contains('hq')) { hoodSuggest(el); return; }
   if (el.id === 'impQ') { IMP.q = el.value; $('#impRes').innerHTML = impResults(); return; }
   if (el.id === 'mq' || el.id === 'q' || el.id === 'cq') {
@@ -1029,6 +1229,18 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, s = $('#sheet'); const btn = f.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
+    if (f.id === 'prform') {
+      const v = prVals(f); const d = v.details;
+      if (PRN.some(r => r.agent_key === v.agent_key && r.kind === v.kind && r.status === 'pending')) return toast('כבר יש בקשה שממתינה');
+      const empty = Object.keys(d).filter(k => !['rings', 'license', 'photos', 'desc', 'hood', 'facts'].includes(k) && !String(d[k]).trim());
+      if (v.kind === 'flyer' && !d.photos.length) return toast('צריך לבחור לפחות תמונה אחת');
+      if (empty.length) return toast('חסר: ' + empty.map(k => PR_LBL[k]).join(', '));
+      const { data, error } = await sb.from('crm_print_requests').insert(v).select().single(); if (error) throw error;
+      PRN.unshift(data); closeSheet(); render();
+      toast(isAdmin() ? 'נשמר – אפשר לאשר במסך אישורי הדפסה' : 'נשלח למנהל לאישור ✓');
+      if (isAdmin()) { tab = 'print'; render(); }
+      return;
+    }
     if (f.id === 'logform') {
       const cid = s.dataset.lc, kind = s.dataset.lk, prop = f.elements.prop?.value || null, note = f.elements.note.value.trim();
       await logActivity(cid, kind, note, [], prop);
@@ -1042,7 +1254,7 @@ document.addEventListener('submit', async e => {
     }
     if (f.id === 'lform') {
       const key = f.elements.key.value; const n = NAMES.find(x => x.key === key);
-      if (n && !n.activated) return toast('החשבון עוד לא הופעל – בקשו מהמנהל קישור הזמנה');
+      if (n && !n.activated) return toast('החשבון עוד לא הופעל – בקשו מהמנהל קישור כניסה בוואטסאפ');
       const { error } = await sb.auth.signInWithPassword({ email: emailOf(key), password: f.elements.pw.value });
       if (error) return toast(/invalid/i.test(error.message) ? 'סיסמה שגויה' : error.message);
       await boot(); return;
