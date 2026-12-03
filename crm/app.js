@@ -267,7 +267,7 @@ function clientDetail(id) {
    ${office.length ? `<button class="btn wa sm" style="margin-top:10px" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ${Math.min(office.length, 8)} המתאימים ביותר ללקוח</button>` : ''}</div>
   ${mk.length ? `<details class="box"><summary><b>מהשוק – משרדים אחרים · ${mk.length} מתאימים</b></summary><p class="note">סמנו כמה ושלחו בהודעה אחת (בתיאום עם המשרד המפרסם).</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('')}
    <button class="btn wa sm" style="margin-top:10px" data-a="msendSel" data-cid="${esc(c.id)}">${ic('wa')}שליחת המסומנים</button></details>` : ''}</div>`);
-  $('#sheet').dataset.cli = id;
+  $('#sheet').dataset.openCli = id;
 }
 function viewClients() {
   const mine = Object.values(clients).filter(c => c.agent === me || isAdmin());
@@ -660,7 +660,8 @@ async function decideInbox(id, decision, propId) {
 function viewTeam() {
   return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${teamTable()}
   <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
-  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'} · קישור כניסה בוואטסאפ מחבר גם את אפליקציית ההחתמות</div></div>
+  <p class="note" style="margin:0 0 8px">קישור כניסה בוואטסאפ מחבר את הסוכן ל-CRM ולאפליקציית ההחתמות, בלי סיסמה.</p>
+  <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
    ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${ic('wa')}${a.activated ? 'קישור כניסה' : 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
 }
 const back = (t, l) => `<button class="lnk backl" data-tab="${t}">‹ ${l}</button>`;
@@ -1078,14 +1079,61 @@ function rebuildMsg() {
   const m = $('#msg'); m.value = s.dataset.kind === 'mixed' ? mixedMsg(mixedItems(), clients[s.dataset.cid], l) : s.dataset.kind === 'market' ? marketMsg(ids.map(id => MKT.find(x => x.id === id)).filter(Boolean), c, l) : msgFor(ids, c, l); m.dir = l === 'en' ? 'ltr' : 'rtl';
   s.querySelectorAll('[data-mlang]').forEach(b => b.classList.toggle('on', b.dataset.mlang === l));
 }
-function sheet(html) { if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); } $('#sheet').innerHTML = html; $('#ov').classList.add('on'); document.body.style.overflow = 'hidden'; $('#sheet').scrollTop = 0; }
-function closeSheet() { if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); } if (!me) return; $('#ov').classList.remove('on'); document.body.style.overflow = ''; const s = $('#sheet'); for (const k of Object.keys(s.dataset)) delete s.dataset[k]; }
+/* Navigation that the phone's back gesture / back button understands: an open sheet and an inner screen
+   (inbox, recruit, team, print) each add a history entry, so "back" closes the sheet or returns to the main tab. */
+const SUB = { inbox: 'props', recruit: 'market', team: 'today', print: 'today' };
+const NAV = { sheet: false, skip: 0, q: [] };
+/* own history entries: pushes wait while a "back" we started is still in flight, so entries never get mixed up */
+function navPush(k) { if (NAV.skip) NAV.q.push(k); else history.pushState({ k }, ''); }
+function navPop(n) { while (n && NAV.q.length) { NAV.q.pop(); n--; } if (n) { NAV.skip++; history.go(-n); } }
+function sheet(html) {
+  if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); }
+  const S = $('#sheet');
+  /* moving from a client or a property to another sheet: offer "‹ חזרה" to it */
+  const prev = NAV.sheet && $('#ov').classList.contains('on') ? { cli: S.dataset.openCli, pid: S.dataset.pid, title: S.querySelector('.sh h2')?.textContent } : null;
+  delete S.dataset.openCli; delete S.dataset.pid;
+  S.innerHTML = html;
+  /* header (title + ✕) stays fixed; everything else goes into the scrolling body */
+  const h = S.querySelector(':scope > .sh'); const body = document.createElement('div'); body.className = 'sbody';
+  [...S.childNodes].forEach(n => { if (n !== h) body.appendChild(n); }); S.appendChild(body); body.scrollTop = 0;
+  if (h && prev && (prev.cli || prev.pid) && h.querySelector('h2')?.textContent !== prev.title)
+    h.insertAdjacentHTML('afterbegin', `<button class="xb" ${prev.cli ? `data-cli="${esc(prev.cli)}"` : `data-open="${esc(prev.pid)}"`} aria-label="חזרה ל${esc(prev.title || '')}">‹ חזרה</button>`);
+  $('#ov').classList.add('on'); document.body.style.overflow = 'hidden';
+  if (me && !NAV.sheet) { NAV.sheet = true; navPush('sheet'); }
+}
+/* noHist: the history entry was already used up (phone back) or is handled by the caller */
+function closeSheet(noHist) {
+  if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); }
+  if (!me) return;
+  $('#ov').classList.remove('on'); document.body.style.overflow = ''; const s = $('#sheet'); for (const k of Object.keys(s.dataset)) delete s.dataset[k];
+  if (NAV.sheet) { NAV.sheet = false; if (noHist !== true) navPop(1); }
+}
+function goTab(t) {
+  const from = tab; let pops = 0, push = false;
+  if (NAV.sheet) { closeSheet(true); pops++; }
+  if (SUB[from] && !SUB[t]) pops++;
+  if (SUB[t] && !SUB[from]) push = true;
+  if (pops && push) { if (NAV.q.length) NAV.q[NAV.q.length - 1] = 'sub'; else history.replaceState({ k: 'sub' }, ''); pops--; push = false; }
+  if (pops) navPop(pops); if (push) navPush('sub');
+  tab = t; render(); window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', () => {
+  if (NAV.skip) {
+    NAV.skip--;
+    if (!NAV.skip) for (const k of NAV.q.splice(0)) if ((k === 'sheet' && NAV.sheet) || (k === 'sub' && SUB[tab])) history.pushState({ k }, '');
+    return;
+  }
+  if (NAV.sheet) { closeSheet(true); return; }
+  if (SUB[tab]) { tab = SUB[tab]; render(); window.scrollTo(0, 0); }
+});
+/* height of the sticky header, for the back link that sticks under it */
+new ResizeObserver(() => document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px')).observe(document.querySelector('header'));
 function render() {
   if (!me) return;
   const n = INBOX.length;
   const dn = dueTasks(me).length;
   const tabs = [['today', 'היום' + (dn ? `<i>${dn}</i>` : '')], ['props', 'נכסים' + (n ? `<i>${n}</i>` : '')], ['clients', 'לקוחות'], ['market', 'שוק']];
-  const on = { inbox: 'props', recruit: 'market', team: 'today', print: 'today' }[tab] || tab;
+  const on = SUB[tab] || tab;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${on === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
   $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint }[tab]();
@@ -1120,14 +1168,15 @@ async function boot() {
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
-  const q = s => e.target.closest(s); let t;
+  /* the sheet element itself carries data-* state (pid, ids…) – never treat it as a clicked control */
+  const q = s => { const el = e.target.closest(s); return el && el.id !== 'sheet' ? el : null; }; let t;
   try {
     if ((t = q('[data-pick]'))) { e.stopPropagation(); const id = t.dataset.pick; sel.has(id) ? sel.delete(id) : sel.add(id); const c = t.closest('.card'); c.classList.toggle('picked', sel.has(id)); t.innerHTML = sel.has(id) ? ic('check') : ''; t.setAttribute('aria-pressed', sel.has(id)); selbar(); return; }
     if ((t = q('[data-mpick]'))) { e.stopPropagation(); const id = t.dataset.mpick; t.checked ? msel.add(id) : msel.delete(id); t.closest('.lc')?.classList.toggle('picked', t.checked); const c = $('.count'); selbar(); return; }
     if ((t = q('[data-munpick]'))) { msel.delete(t.dataset.munpick); const l = $('#sheet').dataset.lang; const ids = $('#sheet').dataset.ids.split(',').filter(x => x !== t.dataset.munpick); if (ids.length) { marketSendSheet(ids, $('#cliSel')?.value); if (l === 'en') { $('#sheet').dataset.lang = 'en'; rebuildMsg(); } } else { closeSheet(); render(); } selbar(); return; }
     if ((t = q('[data-open]'))) { detail(t.dataset.open); return; }
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
-    if ((t = q('[data-tab]'))) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-tab]'))) { goTab(t.dataset.tab); return; }
     if ((t = q('[data-mlang]'))) { $('#sheet').dataset.lang = t.dataset.mlang; rebuildMsg(); return; }
     if ((t = q('[data-copylink]'))) { navigator.clipboard?.writeText(t.dataset.copylink).then(() => toast('הקישור הועתק – בוואטסאפ יופיע עם תמונה')).catch(() => toast(t.dataset.copylink)); return; }
     if ((t = q('[data-cover]'))) { draft.unshift(draft.splice(+t.dataset.cover, 1)[0]); renderThumbs(); return; }
@@ -1158,7 +1207,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-prpdf]'))) { const w = window.open('', '_blank'); const f = await prPdf(t.dataset.prpdf); const u = URL.createObjectURL(f); if (w) w.location = u; else location.href = u; return; }
     if ((t = q('[data-prno]'))) { const why = prompt('סיבה (תוצג לסוכן, לא חובה):', ''); if (why === null) return; if (!prFinal()) { await prFirstDecide(t.dataset.prno, 'rejected', why || null); toast('נרשם – רן יראה את זה'); return; } const { error } = await sb.from('crm_print_requests').update({ status: 'rejected', reject_reason: why || null, decided_by: me, decided_at: new Date().toISOString() }).eq('id', t.dataset.prno); if (error) throw error; await prLoad(); render(); toast('הבקשה לא אושרה'); return; }
     if ((t = q('[data-prcancel]'))) { const { error } = await sb.from('crm_print_requests').update({ status: 'cancelled' }).eq('id', t.dataset.prcancel); if (error) throw error; await prLoad(); printSheet(); toast('הבקשה בוטלה'); return; }
-    if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; tab = 'today'; render(); window.scrollTo(0, 0); return; }
+    if ((t = q('[data-tvas]'))) { TV.as = t.dataset.tvas; goTab('today'); return; }
     if ((t = q('[data-nudge]'))) { const a2 = ag(t.dataset.nudge); const [d, r] = t.dataset.n.split('|'); window.open(wa(a2.phone, `היי ${firstName(a2.name)}, מחכים לך ב-CRM: ${d} משימות להיום ו-${r} לקוחות עם נכסים מוכנים לשליחה.\nhttps://crm.kings-jerusalem.com`), '_blank', 'noopener'); return; }
     if ((t = q('a[href="#"][data-cli]'))) { e.preventDefault(); clientDetail(t.dataset.cli); return; }
     if (q('a[href]') && !q('[data-a]')) return;
@@ -1168,7 +1217,7 @@ document.addEventListener('click', async e => {
     if (a === 'boot') { e.preventDefault(); bootSheet(); }
     if (a === 'toLogin') loginSheet();
     if (a === 'close') closeSheet();
-    if (a === 'team') { closeSheet(); tab = 'team'; render(); window.scrollTo(0, 0); }
+    if (a === 'team') goTab('team');
     if (a === 'clearSel') { if (tab === 'market') msel.clear(); else sel.clear(); render(); }
     if (a === 'sendSel') { if (tab === 'market') marketSendSheet([...msel]); else sendSheet([...sel]); }
     if (a === 'msendSel') { const cid = el.dataset.cid; marketSendSheet([...msel], cid); }
@@ -1236,9 +1285,9 @@ document.addEventListener('submit', async e => {
       if (v.kind === 'flyer' && !d.photos.length) return toast('צריך לבחור לפחות תמונה אחת');
       if (empty.length) return toast('חסר: ' + empty.map(k => PR_LBL[k]).join(', '));
       const { data, error } = await sb.from('crm_print_requests').insert(v).select().single(); if (error) throw error;
-      PRN.unshift(data); closeSheet(); render();
+      PRN.unshift(data);
+      if (isAdmin()) goTab('print'); else { closeSheet(); render(); }
       toast(isAdmin() ? 'נשמר – אפשר לאשר במסך אישורי הדפסה' : 'נשלח למנהל לאישור ✓');
-      if (isAdmin()) { tab = 'print'; render(); }
       return;
     }
     if (f.id === 'logform') {
@@ -1285,7 +1334,7 @@ document.addEventListener('submit', async e => {
       await saveProp(p);
       if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
-      closeSheet(); tab = 'props'; F.view = 'all'; render(); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
+      F.view = 'all'; goTab('props'); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
     }
     if (f.id === 'impform') { await impSave(f); return; }
     if (f.id === 'cform') {
