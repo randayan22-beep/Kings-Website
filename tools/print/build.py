@@ -28,6 +28,7 @@ def crown(extra=''):
 FACES = ''.join(f"@font-face{{font-family:'{fam}';font-weight:{w};src:url('file://{FONTS}/{f}.ttf')}}" for fam, w, f in [
     ('Oswald', 700, 'Oswald_700Bold'), ('Montserrat', 800, 'Montserrat_800ExtraBold'), ('Montserrat', 600, 'Montserrat_600SemiBold'),
     ('Heebo', 900, 'Heebo_900Black'), ('Heebo', 700, 'Heebo_700Bold'), ('Heebo', 500, 'Heebo_500Medium'), ('Heebo', 400, 'Heebo_400Regular'), ('Heebo', 300, 'Heebo_300Light'),
+    ('Frank', 500, 'FrankRuhlLibre_500Medium'), ('Frank', 700, 'FrankRuhlLibre_700Bold'), ('Frank', 900, 'FrankRuhlLibre_900Black'), ('Montserrat', 500, 'Montserrat_500Medium'), ('Montserrat', 700, 'Montserrat_700Bold'),
     ('Exo2', 500, 'Exo2_500Medium'), ('Exo2', 600, 'Exo2_600SemiBold'), ('Frank', 400, 'FrankRuhlLibre_400Regular')])
 
 def page(w, h, body, css=''):
@@ -95,35 +96,41 @@ def cardc_1():
 ''')
 
 def cardc_2():
+    # back: name block in the middle, no lines crossing the text; a short gold rule between the two names
     return page(94, 54, f'''
 <div class="a" style="inset:0;background:{SL}"></div>
-<div class="a" style="left:48.1mm;top:0;bottom:0;width:.34mm;background:{CG}"></div>
-<div class="a" style="left:50.3mm;top:0;bottom:0;width:.34mm;background:{CG}"></div>
-<div class="a" style="left:42.4mm;top:6.4mm;width:9.2mm">{crown('style="width:9.2mm;display:block"')}</div>
-<div class="a" style="left:0;right:0;top:13.3mm;text-align:center"><span style="display:inline-block;background:{SL};padding:.5mm 1.2mm;font:500 1.75mm/1 Exo2;letter-spacing:.14em;text-indent:.14em;color:#c7c9cf">KINGS</span></div>
+<div class="a" style="left:42.2mm;top:8mm;width:9.6mm">{crown('style="width:9.6mm;display:block"')}</div>
+<div class="a" style="left:0;right:0;top:15mm;text-align:center;font:500 1.75mm/1 Exo2;letter-spacing:.3em;text-indent:.3em;color:#c7c9cf">KINGS</div>
+<div class="a" style="left:35mm;width:24mm;top:33.1mm;height:.22mm;background:linear-gradient(90deg,transparent,{CG} 30%,{CG} 70%,transparent)"></div>
+<div class="a" style="left:46.45mm;top:32.67mm;width:1.1mm;height:1.1mm;background:{CG};transform:rotate(45deg)"></div>
+<div class="a" style="left:0;right:0;top:44.6mm;text-align:center;font:500 1.3mm/1 Exo2;letter-spacing:.32em;text-indent:.32em;color:{CG};opacity:.85">KINGS-JERUSALEM.COM</div>
 ''')
 
 # Open-house roll-up 85x200 cm, in the style of the office's existing roll-up (photo Nov 2026)
 CH, YEL = '#2d2926', '#F5C518'
+GOLDG = 'linear-gradient(90deg,#8f6f2e 0%,#c9a24f 22%,#f0d68a 50%,#c9a24f 78%,#8f6f2e 100%)'
 def rollup():
+    # luxury version: deep warm-black gradient, metallic gold band, serif Hebrew, agent panel
     return page(850, 2000, f'''
-<div class="a" style="inset:0;background:{CH}"></div>
-<div class="a" style="inset:22mm;border:1.4mm solid {CG}"></div>
-<div class="a" style="left:245mm;top:118mm;width:360mm">{crown('style="width:360mm;display:block"')}</div>
-<div class="a" style="left:0;right:0;top:362mm;text-align:center;font:600 84mm/1 Montserrat;letter-spacing:.04em;text-indent:.04em;color:#fff">KINGS</div>
-<div class="a" style="left:0;right:0;top:452mm;text-align:center;font:600 15mm/1 Montserrat;letter-spacing:.62em;text-indent:.62em;color:{CG}">JERUSALEM</div>
-<div class="a" style="left:0;right:0;top:478mm;text-align:center;font:600 27mm/1 Montserrat;color:#fff">LUXURY<span style="color:#d9d4cc;font-weight:400;margin-left:2mm;letter-spacing:.04em">Real Estate</span></div>
-<div class="a" style="left:190mm;width:470mm;top:572mm;height:1mm;background:{CG}"></div>
-<div class="a" style="left:420.5mm;top:568mm;width:9mm;height:9mm;background:{CG};transform:rotate(45deg)"></div>
-<div class="a" style="left:0;right:0;top:616mm;text-align:center;font:500 86mm/1 Heebo;color:#fff" dir="rtl">ברוכים הבאים</div>
-<div class="a" style="left:0;right:0;top:748mm;text-align:center;font:600 46mm/1 Montserrat;letter-spacing:.16em;text-indent:.16em;color:#fff">WELCOME</div>
-<div class="a" style="left:0;right:0;top:872mm;height:460mm;background:{YEL}"></div>
-<div class="a" style="left:0;right:0;top:930mm;text-align:center;font:900 168mm/1 Heebo;color:#1d1b19" dir="rtl">בית פתוח</div>
-<div class="a" style="left:0;right:0;top:1170mm;text-align:center;font:800 80mm/1 Montserrat;letter-spacing:.06em;text-indent:.06em;color:#1d1b19">OPEN HOUSE</div>
-<div class="a" style="left:70mm;right:70mm;top:1452mm;height:.9mm;background:#8b8378"></div>
-<div class="a" style="left:0;right:0;top:1506mm;text-align:center;font:400 44mm/1 Heebo;color:#d9d4cc">|</div>
-<div class="a" style="left:0;right:0;top:1702mm;text-align:center;font:800 62mm/1 Montserrat;color:{YEL}">02-999-8228</div>
-<div class="a" style="left:0;right:0;top:1800mm;text-align:center;font:600 30mm/1 Montserrat;letter-spacing:.14em;text-indent:.14em;color:#fff">KINGS-JERUSALEM.COM</div>
+<div class="a" style="inset:0;background:radial-gradient(120% 45% at 50% 14%,#3a332c 0%,rgba(58,51,44,0) 60%),linear-gradient(180deg,#24201c 0%,#1a1715 55%,#100f0e 100%)"></div>
+<div class="a" style="inset:30mm;border:1.1mm solid rgba(201,162,79,.85)"></div>
+<div class="a" style="inset:42mm;border:.5mm solid rgba(201,162,79,.35)"></div>
+<div class="a" style="left:275mm;top:150mm;width:300mm">{crown('style="width:300mm;display:block;filter:drop-shadow(0 4mm 10mm rgba(0,0,0,.45))"')}</div>
+<div class="a" style="left:0;right:0;top:372mm;text-align:center;font:500 92mm/1 Montserrat;letter-spacing:.2em;text-indent:.2em;color:#f3ead2">KINGS</div>
+<div class="a" style="left:0;right:0;top:486mm;text-align:center;font:600 19mm/1 Montserrat;letter-spacing:.72em;text-indent:.72em;color:#c9a24f">JERUSALEM</div>
+<div class="a" style="left:0;right:0;top:524mm;text-align:center;font:500 17mm/1 Montserrat;letter-spacing:.42em;text-indent:.42em;color:rgba(243,234,210,.62)">LUXURY REAL ESTATE</div>
+<div class="a" style="left:255mm;width:340mm;top:612mm;height:.9mm;background:linear-gradient(90deg,transparent,#c9a24f 25%,#e3c374 50%,#c9a24f 75%,transparent)"></div>
+<div class="a" style="left:419.5mm;top:607.5mm;width:10mm;height:10mm;background:#e3c374;transform:rotate(45deg)"></div>
+<div class="a" style="left:0;right:0;top:660mm;text-align:center;font:500 104mm/1.1 Frank;color:#f3ead2" dir="rtl">ברוכים הבאים</div>
+<div class="a" style="left:0;right:0;top:808mm;text-align:center;font:500 32mm/1 Montserrat;letter-spacing:.62em;text-indent:.62em;color:#c9a24f">WELCOME</div>
+<div class="a" style="left:0;right:0;top:905mm;height:400mm;background:{GOLDG};box-shadow:0 6mm 18mm rgba(0,0,0,.45)"></div>
+<div class="a" style="left:0;right:0;top:917mm;height:.7mm;background:rgba(26,23,20,.35)"></div>
+<div class="a" style="left:0;right:0;top:1292mm;height:.7mm;background:rgba(26,23,20,.35)"></div>
+<div class="a" style="left:0;right:0;top:948mm;text-align:center;font:900 200mm/1.05 Frank;color:#1a1714" dir="rtl">בית פתוח</div>
+<div class="a" style="left:0;right:0;top:1196mm;text-align:center;font:700 54mm/1 Montserrat;letter-spacing:.34em;text-indent:.34em;color:#1a1714">OPEN HOUSE</div>
+<div class="a" style="left:115mm;right:115mm;top:1395mm;height:430mm;border:.9mm solid rgba(201,162,79,.55);border-radius:14mm;background:rgba(255,255,255,.025)"></div>
+<div class="a" style="left:0;right:0;top:1432mm;text-align:center;font:600 19mm/1 Montserrat;letter-spacing:.5em;text-indent:.5em;color:#c9a24f">YOUR AGENT</div>
+<div class="a" style="left:0;right:0;top:1885mm;text-align:center;font:500 26mm/1 Montserrat;letter-spacing:.16em;text-indent:.16em;color:rgba(243,234,210,.75)">02-999-8228 &nbsp;·&nbsp; KINGS-JERUSALEM.COM</div>
 ''')
 
 # Property flyer A5 (148x210 + 3 mm bleed). Transparent where the photos go: photos are drawn first, this on top.
@@ -187,6 +194,8 @@ SETS = {
     'exo5': ('Exo2_500Medium', LATIN + '0123456789@._-+\'&'),
     'exo6': ('Exo2_600SemiBold', 'ID'),
     'frank': ('FrankRuhlLibre_400Regular', LATIN + "'-.&"),
+    'frk7': ('FrankRuhlLibre_700Bold', HEB + '׳״\'"-.'),
+    'mont7': ('Montserrat_700Bold', LATIN + "'-.&0123456789"),
 }
 
 def glyphs():
