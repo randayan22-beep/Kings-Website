@@ -61,7 +61,7 @@ const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.messa
 /* ---------- data ---------- */
 const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false, total: r.total_floors, listing: r.listing || {}, portals: r.portals || {} });
 const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false }, total_floors: p.total ?? null, listing: p.listing || {} });
-const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at, lastContact: r.last_contact_at });
+const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at, lastContact: r.last_contact_at, prefs: r.prefs || {} });
 
 async function loadAll() {
   const [pr, pv, cl, mk, ib, sg] = await Promise.all([
@@ -261,15 +261,17 @@ function mini(p, s, own) {
 function clientDetail(id) {
   const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1].first, 7) ? 1 : 0) - (isNew(a[1].first, 7) ? 1 : 0) || b[0] - a[0]);
   sheet(`<div class="sh"><h2>${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-  <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', c.type, (c.hoods || []).join(', '), 'סוכן: ' + (ag(c.agent)?.name || '')].filter(Boolean).map(esc).join(' · ')}</div>
-  ${c.notes ? `<p class="desc" style="margin-top:8px">${esc(c.notes)}</p>` : ''}
+  <div class="meta">${[c.phone, 'סוכן: ' + (ag(c.agent)?.name || ''), c.source && 'מקור: ' + c.source, c.created && 'מאז ' + dmy(c.created)].filter(Boolean).map(esc).join(' · ')}</div>
   <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button>${c.phone ? `<a class="btn sm" href="${wa(c.phone)}" target="_blank" rel="noopener">${ic('wa')}וואטסאפ ללקוח</a>` : ''}${readyFor(c).length ? `<button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}${readyFor(c).length} נכסים מוכנים לשליחה</button>` : ''}</div>
+  ${prefsBox(c)}
   ${activityBox(c.id)}
+  ${shownBox(c.id)}
   <div class="box"><h3>מנכסי המשרד · ${office.length} מתאימים</h3>${office.slice(0, 12).map(([s, p]) => mini(p, s, true)).join('') || '<p class="note">אין כרגע נכס של המשרד שמתאים.</p>'}
    ${office.length ? `<button class="btn wa sm" style="margin-top:10px" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ${Math.min(office.length, 8)} המתאימים ביותר ללקוח</button>` : ''}</div>
   ${mk.length ? `<details class="box"><summary><b>מהשוק – משרדים אחרים · ${mk.length} מתאימים</b></summary><p class="note">סמנו כמה ושלחו בהודעה אחת (בתיאום עם המשרד המפרסם).</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('')}
    <button class="btn wa sm" style="margin-top:10px" data-a="msendSel" data-cid="${esc(c.id)}">${ic('wa')}שליחת המסומנים</button></details>` : ''}</div>`);
   $('#sheet').dataset.openCli = id;
+  cliHistory(id);
 }
 function viewClients() {
   const mine = Object.values(clients).filter(c => c.agent === me || isAdmin());
@@ -519,6 +521,10 @@ function clientSheet(id, pre) {
   <label>סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${c.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
   <label>סוכן מטפל<select name="agent" ${isAdmin() ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${c.agent === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
   ${hoodPicker(c.hoods || [])}
+  <fieldset class="full pfx"><legend>חשוב ללקוח</legend><div style="display:flex;gap:4px 14px;flex-wrap:wrap">${MUSTS.map(x => `<label class="chk"><input type="checkbox" name="must" value="${x}" ${(c.prefs?.must || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></fieldset>
+  <label class="full">מה לא מתאים לו<input name="avoid" value="${esc(c.prefs?.avoid || '')}" placeholder="למשל: רחוב סואן, קומה ראשונה, בלי מעלית"></label>
+  <label>מתי צריך להיכנס<input name="when" value="${esc(c.prefs?.when || '')}" placeholder="מיידי / עד הקיץ / גמיש"></label>
+  <label>מימון<input name="finance" value="${esc(c.prefs?.finance || '')}" placeholder="משכנתא מאושרת / הון עצמי / מוכר דירה"></label>
   <label class="full">הערות<textarea name="notes">${esc(c.notes || '')}</textarea></label>
   ${id ? '' : '<label class="chk full"><input type="checkbox" name="plan" checked>להפעיל תוכנית מעקב "לקוח חדש" (הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21)</label>'}
   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
@@ -1066,7 +1072,7 @@ const PLANS = {
     { d: 2, title: 'לשלוח נכסים מתאימים', action: 'send' },
     { d: 10, title: 'שיחת טלפון', action: 'call' }] },
 };
-const ACT_LABEL = { call: 'שיחה', whatsapp: 'הודעה', viewing: 'ביקור בנכס', sent: 'נשלחו נכסים', note: 'הערה' };
+const ACT_LABEL = { call: 'שיחה', whatsapp: 'הודעה', meeting: 'פגישה', viewing: 'ביקור בנכס', sent: 'נשלחו נכסים', note: 'הערה' };
 let TASKS = [], ACTS = [], SENT = new Map(), TV = { as: '' };
 const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -1104,6 +1110,7 @@ async function logActivity(cid, kind, note = '', items = [], propId = null) {
   const row = { client_id: cid, agent_key: c.agent, kind, note: note || null, items, property_id: propId };
   const { data, error } = await sb.from('crm_activities').insert(row).select().single(); if (error) throw error;
   ACTS.unshift(data || { ...row, created_at: new Date().toISOString() });
+  if (CLOG.has(cid)) CLOG.get(cid).unshift(data || { ...row, created_at: new Date().toISOString() });
   const now = new Date().toISOString(); c.lastContact = now;
   await sb.from('crm_clients').update({ last_contact_at: now }).eq('id', cid);
 }
@@ -1284,12 +1291,62 @@ async function afterSend() {
   await markSent(cid, ids); await logActivity(cid, 'sent', '', ids);
   const t = todayISO(); await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open' && x.action === 'send' && x.due <= addDays(t, 3)).map(x => x.id));
 }
+/* ---------- client page: preferences, full contact log, what the client was already shown ---------- */
+const MUSTS = ['מעלית', 'חניה', 'ממ״ד', 'מרפסת', 'מרפסת סוכה', 'מחסן', 'דירת גן / קרקע', 'קומה גבוהה', 'נגישות', 'משופצת', 'שקט', 'נוף'];
+const CLOG = new Map(), SHOWN = new Map(); /* per client, loaded in full when the client page opens */
+const REACT = { like: '👍 מעניין', maybe: '🤔 אולי', no: '👎 לא מתאים' };
+const itemOf = id => props[id] ? { p: props[id], own: true } : (MKT.find(m => m.id === id) ? { p: MKT.find(m => m.id === id), own: false } : null);
+async function cliHistory(cid) {
+  const [a, s] = await Promise.all([
+    sb.from('crm_activities').select('*').eq('client_id', cid).order('created_at', { ascending: false }).limit(1000),
+    sb.from('crm_client_sent').select('*').eq('client_id', cid)]);
+  if (!a.error) CLOG.set(cid, a.data); if (!s.error) SHOWN.set(cid, s.data);
+  if ($('#sheet').dataset.openCli !== cid) return;
+  const l = $('#cliLog'); if (l) l.innerHTML = logList(cid, CLOG.get(cid) || []);
+  const b = $('#cliShown'); if (b) b.outerHTML = shownBox(cid);
+}
+function prefsBox(c) {
+  const P = c.prefs || {}; const row = (k, v) => v ? `<div class="mrow"><span class="meta" style="min-width:92px">${k}</span><span class="grow">${esc(v)}</span></div>` : '';
+  const body = [row('מחפש', c.deal), row('תקציב', c.budget ? 'עד ' + money(c.budget) : ''), row('חדרים', c.rooms ? c.rooms + ' ומעלה' : ''), row('סוג נכס', c.type), row('שכונות', (c.hoods || []).join(', ')),
+    P.must?.length ? `<div class="mrow"><span class="meta" style="min-width:92px">חשוב לו</span><span class="grow">${P.must.map(x => `<span class="b b-site">${esc(x)}</span>`).join(' ')}</span></div>` : '',
+    row('לא מתאים', P.avoid), row('כניסה', P.when), row('מימון', P.finance)].join('');
+  return `<div class="box"><div class="row"><h3 class="grow" style="margin:0">העדפות</h3><button class="btn sm q" data-editcli="${esc(c.id)}">${ic('edit')}עדכון</button></div>
+   <div class="rows" style="margin-top:6px">${body || '<p class="note">עוד לא הוגדרו העדפות.</p>'}</div>${c.notes ? `<p class="desc" style="margin:8px 0 0">${esc(c.notes)}</p>` : ''}</div>`;
+}
+function logList(cid, acts) {
+  if (!acts.length) return '<p class="note" style="margin-bottom:0">עוד לא תועד קשר עם הלקוח.</p>';
+  const c = clients[cid]; const t = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const names = ids => ids.map(i => itemOf(i)?.p.title).filter(Boolean);
+  return `<div class="rows" style="margin-top:10px">${acts.map(a => { const it = names([...(a.items || []), a.property_id].filter(Boolean)); return `<div class="mrow"><div class="grow"><b>${esc(ACT_LABEL[a.kind] || a.kind)}</b> <span class="meta">${dmy(a.created_at)} ${t(a.created_at)}${a.agent_key && a.agent_key !== c?.agent ? ' · ' + esc(ag(a.agent_key)?.name || '') : ''}</span>${a.note ? `<div style="white-space:pre-line">${esc(a.note)}</div>` : ''}${it.length ? `<div class="meta">${it.map(esc).join(' · ')}</div>` : a.items?.length ? `<div class="meta">${a.items.length} נכסים</div>` : ''}</div></div>`; }).join('')}</div>`;
+}
+function shownBox(cid) {
+  const rows = (SHOWN.get(cid) || []).filter(r => r.status !== 'dismissed');
+  const seen = new Map(rows.map(r => [r.item_id, { ...r }]));
+  for (const a of CLOG.get(cid) || []) if (a.kind === 'viewing' && a.property_id) { const x = seen.get(a.property_id) || { item_id: a.property_id }; x.viewed = x.viewed || a.created_at; seen.set(a.property_id, x); }
+  const list = [...seen.values()].sort((a, b) => String(b.viewed || b.at || '').localeCompare(String(a.viewed || a.at || '')));
+  const loading = !SHOWN.has(cid);
+  return `<div class="box" id="cliShown"><h3>נכסים שהוצגו ללקוח${list.length ? ` · ${list.length}` : ''}</h3>${loading ? '<p class="note">טוען…</p>' : list.length ? `<div class="rows">${list.map(r => { const it = itemOf(r.item_id); const p = it?.p;
+    return `<div class="mrow"><div class="grow" ${it?.own ? `data-open="${esc(r.item_id)}" style="cursor:pointer"` : ''}><b>${esc(p?.title || 'נכס שכבר לא ברשימות')}</b><div class="meta">${[p && money(p.price), p?.hood, it && !it.own ? (p.src || 'מהשוק') : '', r.status === 'sent' && r.at ? 'נשלח ' + dmy(r.at) : '', r.viewed ? 'ביקר ' + dmy(r.viewed) : ''].filter(Boolean).map(esc).join(' · ')}</div>${r.reaction_note ? `<div class="meta">${esc(r.reaction_note)}</div>` : ''}</div>
+     <div style="display:flex;gap:4px;flex-wrap:wrap">${Object.entries(REACT).map(([k, l]) => `<button class="chip ${r.reaction === k ? 'on' : ''}" data-react="${k}" data-ri="${esc(r.item_id)}" data-rc="${esc(cid)}" title="${l}">${l.split(' ')[0]}</button>`).join('')}</div></div>`; }).join('')}</div><p class="note" style="margin-bottom:0">מה הלקוח חשב: 👍 מעניין · 🤔 אולי · 👎 לא מתאים. נכסים שנשלחו או שביקר בהם לא יוצעו לו שוב כ"מוכנים לשליחה".</p>` : '<p class="note" style="margin-bottom:0">עוד לא נשלחו לו נכסים ולא תועד ביקור.</p>'}</div>`;
+}
+async function setReaction(cid, item, reaction) {
+  const cur = (SHOWN.get(cid) || []).find(r => r.item_id === item);
+  const next = cur?.reaction === reaction ? null : reaction;
+  let note = cur?.reaction_note || null;
+  if (next === 'no') { const w = prompt('מה לא התאים? (לא חובה – עוזר להתאמות הבאות)', note || ''); if (w === null) return; note = w.trim() || null; }
+  const row = { client_id: cid, item_id: item, status: cur?.status || 'viewed', by_key: me, reaction: next, reaction_note: next ? note : null };
+  if (!cur) row.at = new Date().toISOString();
+  const { data, error } = await sb.from('crm_client_sent').upsert(row).select().single(); if (error) throw error;
+  SHOWN.set(cid, [...(SHOWN.get(cid) || []).filter(r => r.item_id !== item), data]);
+  if (!SENT.has(cid)) SENT.set(cid, new Map()); SENT.get(cid).set(item, data.status);
+  const b = $('#cliShown'); if (b) b.outerHTML = shownBox(cid);
+}
 function activityBox(cid) {
-  const acts = ACTS.filter(a => a.client_id === cid).slice(0, 12); const open = TASKS.filter(t => t.client_id === cid && t.status === 'open').sort((a, b) => a.due.localeCompare(b.due));
-  return `<div class="box"><h3>מעקב וקשר</h3>
-   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-log="call" data-lc="${esc(cid)}">${ic('phone')}דיברנו בטלפון</button><button class="btn sm" data-log="whatsapp" data-lc="${esc(cid)}">${ic('wa')}שלחתי הודעה</button><button class="btn sm" data-log="viewing" data-lc="${esc(cid)}">היה ביקור בנכס</button><button class="btn sm" data-log="note" data-lc="${esc(cid)}">${ic('edit')}הערה</button></div>
+  const acts = CLOG.get(cid) || ACTS.filter(a => a.client_id === cid); const open = TASKS.filter(t => t.client_id === cid && t.status === 'open').sort((a, b) => a.due.localeCompare(b.due));
+  return `<div class="box"><h3>שיחות וקשר</h3>
+   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-log="call" data-lc="${esc(cid)}">${ic('phone')}דיברנו בטלפון</button><button class="btn sm" data-log="whatsapp" data-lc="${esc(cid)}">${ic('wa')}שלחתי הודעה</button><button class="btn sm" data-log="meeting" data-lc="${esc(cid)}">היתה פגישה</button><button class="btn sm" data-log="viewing" data-lc="${esc(cid)}">היה ביקור בנכס</button><button class="btn sm" data-log="note" data-lc="${esc(cid)}">${ic('edit')}הערה</button></div>
    ${open.length ? `<div class="meta" style="margin-bottom:6px"><b>משימות פתוחות:</b> ${open.map(t => `${esc(t.title)} (${dmy(t.due)})`).join(' · ')}</div><button class="btn sm" data-stopplan="${esc(cid)}">הלקוח ענה – לעצור את התוכנית</button>` : `<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="meta">אין תוכנית פעילה.</span><button class="btn sm" data-plan="new" data-pc="${esc(cid)}">תוכנית "לקוח חדש"</button><button class="btn sm" data-plan="revive" data-pc="${esc(cid)}">תוכנית "חידוש קשר"</button></div>`}
-   ${acts.length ? `<div style="margin-top:10px">${acts.map(a => `<div class="meta">• ${dmy(a.created_at)} · ${esc(ACT_LABEL[a.kind] || a.kind)}${a.items?.length ? ` (${a.items.length} נכסים)` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>`).join('')}</div>` : '<p class="note" style="margin-bottom:0">עוד לא תועד קשר עם הלקוח.</p>'}</div>`;
+   <div id="cliLog">${logList(cid, acts)}</div></div>`;
 }
 function logSheet(cid, kind) {
   const c = clients[cid];
@@ -1437,6 +1494,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-import]'))) { const x = INBOX.find(i => i.id === t.dataset.import); const pre = { ...parseListing(x.body || ''), desc: x.body, _inbox: x.id, price: x.price || undefined, sqm: x.sqm || undefined, rooms: x.rooms || undefined, hood: x.hood || undefined, address: x.address || undefined, exclusive: !!x.exclusive, source: 'וואטסאפ' }; editSheet(null, pre); return; }
     if ((t = q('[data-ignore]'))) { await decideInbox(t.dataset.ignore, 'ignored'); render(); toast('הוסר מהרשימה'); return; }
     if ((t = q('[data-sendmatch]'))) { const c = clients[t.dataset.sendmatch]; sendSheet(matches(c).slice(0, 8).map(p => p.id), c.id); return; }
+    if ((t = q('[data-react]'))) { await setReaction(t.dataset.rc, t.dataset.ri, t.dataset.react); return; }
     if ((t = q('[data-editcli]'))) { clientSheet(t.dataset.editcli); return; }
     if ((t = q('[data-signadd]'))) { const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9))); const s = SIGN.filter(x => !phones.has(String(x.client_phone || '').replace(/\D/g, '').slice(-9)))[+t.dataset.signadd]; clientSheet(null, { name: s.client_name, phone: s.client_phone, budget: s.prop_price || '', notes: `מאפליקציית ההחתמות (${dmy(s.created_at)}): ${s.type_name || ''}${s.addr ? ' – ' + s.addr : ''}`, source: 'החתמות' }); return; }
     if ((t = q('[data-hsug]'))) { const inp = t.closest('.hoodpick').querySelector('.hq'); hoodAdd(t.closest('form'), t.dataset.hsug); inp.value = ''; hoodSuggest(inp); return; }
@@ -1560,7 +1618,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'logform') {
       const cid = s.dataset.lc, kind = s.dataset.lk, prop = f.elements.prop?.value || null, note = f.elements.note.value.trim();
       await logActivity(cid, kind, note, [], prop);
-      if (kind === 'viewing') await startPlan(cid, 'viewing', { propId: prop });
+      if (kind === 'viewing') { await startPlan(cid, 'viewing', { propId: prop }); if (prop && !sentSet(cid).has(prop)) await markSent(cid, [prop], 'viewed'); }
       clientDetail(cid); render(); toast(kind === 'viewing' ? 'נרשם, ותוכנית "אחרי ביקור" הופעלה' : 'נרשם'); return;
     }
     if (f.id === 'mfform') {
@@ -1606,7 +1664,7 @@ document.addEventListener('submit', async e => {
     if (f.id === 'impform') { await impSave(f); return; }
     if (f.id === 'cform') {
       const fd = new FormData(f); const d = Object.fromEntries(fd); const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
-      const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
+      const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, prefs: { ...(old?.prefs || {}), must: fd.getAll('must'), avoid: (d.avoid || '').trim(), when: (d.when || '').trim(), finance: (d.finance || '').trim() }, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
       const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
       clients[id] = fromCli(data); if (!old && f.elements.plan?.checked) { try { await startPlan(id, 'new'); } catch (e) { fail(e, 'התוכנית לא נפתחה'); } }
       closeSheet(); render(); toast(old ? 'הלקוח נשמר' : (f.elements.plan?.checked ? 'הלקוח נוסף, והמשימה הראשונה מחכה בלשונית "היום"' : 'הלקוח נוסף')); return;
