@@ -144,7 +144,9 @@ function detail(id) {
    ${(p.co || []).map(c => `<div class="row">${av(c)}<div class="grow">${esc(ag(c)?.name || c)} <small style="color:var(--mute)">שותף</small></div></div>`).join('')}</div>
   <div class="box"><div class="row"><div class="grow"><b>מוצג באתר</b><div class="note">${p.onSite ? 'הנכס מופיע ב-kings-jerusalem.com. כיבוי המתג מוריד אותו מהאתר.' : 'הנכס פנימי בלבד. הדלקת המתג מפרסמת אותו באתר.'}</div></div><label class="sw"><input type="checkbox" data-toggle="onSite" ${p.onSite ? 'checked' : ''} ${ed ? '' : 'disabled'} aria-label="מוצג באתר"><span></span></label></div>
    <div class="row"><div class="grow"><b>סטטוס</b></div><select class="sel" data-field="status" ${ed ? '' : 'disabled'}>${STATUS.map(s => `<option ${p.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+  ${featBox(p)}
   ${portBox(p)}
+  ${ed || isAdmin() ? `<div class="box" id="propFb"><h3>מי ראה את הנכס</h3><p class="note">טוען…</p></div>` : ''}
   ${p.desc ? `<div class="box"><h3>תיאור</h3><p class="desc">${esc(p.desc)}</p></div>` : ''}
   ${canPriv(p) ? `<div class="box private"><h3>פרטים פנימיים – לסוכן האחראי ולהנהלה בלבד</h3>
    <div class="form"><label>שם בעל הנכס<input data-priv="ownerName" value="${esc(p.priv?.ownerName || '')}"></label><label>טלפון בעל הנכס<input data-priv="ownerPhone" type="tel" dir="ltr" value="${esc(p.priv?.ownerPhone || '')}"></label>
@@ -154,6 +156,53 @@ function detail(id) {
    ${ed ? `<button class="btn" data-a="edit" data-id="${esc(p.id)}">${ic('edit')}עריכה</button>` : ''}</div>
   ${!mine && p.owner ? `<p class="note">הנכס של ${esc(o?.name || '')}. כל סוכן יכול לשלוח אותו ללקוח – כדאי לתאם איתו לפני ביקור.</p>` : ''}</div>`);
   $('#sheet').dataset.pid = id;
+  if (ed || isAdmin()) propFeedback(id);
+}
+
+/* ---------- property details shown on the property page ---------- */
+function featBox(p) {
+  const L = p.listing || {}; const parts = [...portFeatures(p)];
+  const no = [L.elevator === false && 'בלי מעלית', L.mamad === false && 'בלי ממ״ד', L.parking === '0' && 'בלי חניה', L.storage === false && 'בלי מחסן', L.balcony === false && 'בלי מרפסת'].filter(Boolean);
+  const rows = [p.total ? `קומה ${p.floor ?? '?'} מתוך ${p.total}` : '', L.condition && 'מצב: ' + L.condition, L.entry && 'כניסה: ' + L.entry,
+    L.potential && L.potential !== 'אין' ? `פוטנציאל: ${L.potential}${L.potentialNote ? ' – ' + L.potentialNote : ''}` : ''].filter(Boolean);
+  if (!parts.length && !no.length && !rows.length) return canEdit(p) ? `<div class="box"><h3>פרטי הנכס</h3><p class="note" style="margin:0">עוד לא מולאו מעלית, ממ״ד, חניה, מרפסת וכו׳. בלי זה ההתאמות ללקוחות פחות מדויקות.</p><button class="btn sm" style="margin-top:8px" data-a="edit" data-id="${esc(p.id)}">${ic('edit')}מילוי הפרטים</button></div>` : '';
+  return `<div class="box"><h3>פרטי הנכס</h3>${parts.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${parts.map(x => `<span class="b b-site">${esc(x)}</span>`).join('')}</div>` : ''}
+   ${no.length ? `<div class="meta">${esc(no.join(' · '))}</div>` : ''}${rows.length ? `<div class="meta">${esc(rows.join(' · '))}</div>` : ''}</div>`;
+}
+const FB = new Map(); /* property id → feedback rows from crm_property_feedback */
+async function propFeedback(id) {
+  const { data, error } = await sb.rpc('crm_property_feedback', { pid: id });
+  if ($('#sheet').dataset.pid !== id) return; const box = $('#propFb'); if (!box) return;
+  if (error) { box.innerHTML = '<h3>מי ראה את הנכס</h3><p class="note">לא נטען. נסו לפתוח שוב.</p>'; return; }
+  FB.set(id, data || []); box.outerHTML = fbBox(props[id], data || []);
+}
+const fbStats = rows => ({ sent: rows.filter(r => r.sent_at).length, vis: rows.filter(r => r.viewed_at).length, like: rows.filter(r => r.reaction === 'like').length, maybe: rows.filter(r => r.reaction === 'maybe').length, no: rows.filter(r => r.reaction === 'no').length });
+function fbBox(p, rows) {
+  const st = fbStats(rows); const RL = { like: 'מעניין', maybe: 'אולי', no: 'לא מתאים' };
+  const who = r => r.client_name ? esc(r.client_name) : `לקוח של ${esc(ag(r.agent_key)?.name || 'סוכן אחר')}`;
+  const head = rows.length ? [st.sent && `נשלח ל-${st.sent}`, st.vis && `${st.vis} ${st.vis === 1 ? 'ביקור' : 'ביקורים'}`, st.like && (st.like === 1 ? 'מעוניין אחד' : `${st.like} מעוניינים`), st.maybe && (st.maybe === 1 ? 'אחד שוקל' : `${st.maybe} שוקלים`), st.no && (st.no === 1 ? 'אחד לא מתאים' : `${st.no} לא מתאים`)].filter(Boolean).join(' · ') : '';
+  return `<div class="box" id="propFb"><h3>מי ראה את הנכס${rows.length ? ` · ${rows.length}` : ''}</h3>${rows.length ? `<p class="meta" style="margin-top:0"><b>${head}</b></p>
+   <div class="rows">${rows.map(r => `<div class="mrow" ${r.client_name ? `data-cli="${esc(r.client_id)}" style="cursor:pointer"` : ''}><div class="grow"><b>${who(r)}</b>${r.reaction ? ` <span class="b ${r.reaction === 'no' ? 'b-st' : 'b-site'}">${RL[r.reaction]}</span>` : ''}
+    <div class="meta">${[r.sent_at && 'נשלח ' + dmy(r.sent_at), r.viewed_at && 'ביקר ' + dmy(r.viewed_at), r.client_name ? '' : ''].filter(Boolean).join(' · ')}</div>
+    ${[r.reaction_note, r.visit_note].filter(Boolean).map(n => `<div style="white-space:pre-line">${esc(n)}</div>`).join('')}</div></div>`).join('')}</div>
+   ${canPriv(p) ? `<button class="btn wa sm" style="margin-top:10px" data-ownerupd="${esc(p.id)}">${ic('wa')}עדכון לבעל הנכס</button>` : ''}`
+   : '<p class="note" style="margin:0">עוד לא נשלח לאף לקוח ולא תועד ביקור. כששולחים מה-CRM ומסמנים ביקור ותגובה בדף הלקוח, זה מופיע כאן.</p>'}</div>`;
+}
+function ownerMsg(p) {
+  const rows = FB.get(p.id) || []; const st = fbStats(rows); const name = (p.priv?.ownerName || '').trim().split(' ')[0];
+  const notes = [...new Set(rows.flatMap(r => [r.reaction_note, r.visit_note]).filter(Boolean).map(x => x.trim()))].slice(0, 6);
+  const lines = [st.sent && `• נשלח ל-${st.sent} ${st.sent === 1 ? 'לקוח' : 'לקוחות'}`, `• ${st.vis ? st.vis + (st.vis === 1 ? ' ביקור בנכס' : ' ביקורים בנכס') : 'עוד לא היו ביקורים'}`, (st.like || st.maybe) && `• ${[st.like && (st.like === 1 ? 'לקוח אחד מעוניין' : st.like + ' לקוחות מעוניינים'), st.maybe && (st.maybe === 1 ? 'לקוח אחד שוקל' : st.maybe + ' שוקלים')].filter(Boolean).join(', ')}`].filter(Boolean);
+  const a = ag(p.owner) || ag(me);
+  return `שלום${name ? ' ' + name : ''},\nעדכון על הנכס ${[p.address, p.hood].filter(Boolean).join(', ')}:\n${lines.join('\n')}${notes.length ? `\n\nמה עלה מהלקוחות:\n${notes.map(n => '- ' + n).join('\n')}` : ''}\n\nנמשיך לעדכן.\n${a ? a.name + ' | ' : ''}KINGS Jerusalem`;
+}
+function ownerSheet(id) {
+  const p = props[id];
+  sheet(`<div class="sh"><h2>עדכון לבעל הנכס</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <p class="note" style="margin-top:0">${esc(p.title)}${p.priv?.ownerName ? ' · ' + esc(p.priv.ownerName) : ''}. ההערות מגיעות מדפי הלקוחות – עברו עליהן לפני השליחה, ושמות לקוחות לא נכנסים להודעה.</p>
+   <div class="form"><label class="full">טלפון בעל הנכס<input id="ownPhone" type="tel" dir="ltr" value="${esc(p.priv?.ownerPhone || '')}"></label>
+   <label class="full">ההודעה (אפשר לערוך)<textarea id="ownMsg" dir="rtl" style="min-height:240px">${esc(ownerMsg(p))}</textarea></label></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn wa" data-a="ownerWa">${ic('wa')}פתיחה בוואטסאפ</button><button class="btn" data-a="ownerCopy">${ic('copy')}העתקה</button></div></div>`);
+  $('#sheet').dataset.opid = id;
 }
 
 /* ---------- English versions of client messages ---------- */
@@ -245,12 +294,29 @@ function parseListing(t) {
 
 /* ---------- clients & matching ---------- */
 const near = (a, b) => !!a && !!b && (a === b || a.includes(b) || b.includes(a));
+/* a client's must-haves against an office property's details: a known "no" drops the property, an unknown costs a little.
+   Market ads carry no such details, so they are not filtered by this. */
+const MUST_TEST = {
+  'מעלית': p => p.listing?.elevator, 'ממ״ד': p => p.listing?.mamad, 'מחסן': p => p.listing?.storage, 'מרפסת': p => p.listing?.balcony,
+  'מרפסת סוכה': p => p.listing?.balcony === false ? false : p.listing?.sukkah,
+  'חניה': p => p.listing?.parking == null || p.listing.parking === '' ? undefined : p.listing.parking !== '0',
+  'דירת גן / קרקע': p => p.type === 'דירת גן' || p.floor === 0 ? true : p.floor != null && p.floor !== '' ? false : undefined,
+  'קומה גבוהה': p => p.floor != null && p.floor !== '' ? +p.floor >= 4 : undefined,
+  'משופצת': p => p.listing?.condition ? ['חדש מקבלן', 'חדש (עד 10 שנים)', 'משופץ'].includes(p.listing.condition) : undefined,
+  'נגישות': p => p.floor === 0 || p.listing?.elevator === true ? true : p.listing?.elevator === false && +p.floor > 0 ? false : undefined,
+};
+function mustCheck(c, p) {
+  const r = { fail: [], unknown: [] }; if (!p.listing) return r;
+  for (const m of c.prefs?.must || []) { const t = MUST_TEST[m]; if (!t) continue; const v = t(p); if (v === false) r.fail.push(m); else if (v !== true) r.unknown.push(m); }
+  return r;
+}
 function score(c, p) {
   if (c.deal && p.deal && p.deal !== c.deal) return -1; let s = 0;
+  const mc = mustCheck(c, p); if (mc.fail.length) return -1; s -= mc.unknown.length * 5;
   if (c.hoods?.length) { if (c.hoods.some(h => near(h, p.hood))) s += 40; else return -1; } else s += 20;
   if (c.budget && p.price) { const r = p.price / c.budget; if (r > 1.08) return -1; s += r >= .75 ? 30 : 15; } else s += 10;
   if (c.rooms && p.rooms) { const d = +p.rooms - +c.rooms; if (d < -.5) return -1; s += d <= 1 ? 20 : 10; } else s += 8;
-  if (c.type && p.type && c.type === p.type) s += 10; else if (!c.type) s += 5; return Math.min(100, s);
+  if (c.type && p.type && c.type === p.type) s += 10; else if (!c.type) s += 5; return Math.max(0, Math.min(100, s));
 }
 const ranked = (c, list) => list.map(p => [score(c, p), p]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0]);
 const officeOpen = () => all().filter(p => p.status !== 'נמכר' && p.status !== 'מוקפא');
@@ -266,7 +332,7 @@ function clientDetail(id) {
   ${prefsBox(c)}
   ${activityBox(c.id)}
   ${shownBox(c.id)}
-  <div class="box"><h3>מנכסי המשרד · ${office.length} מתאימים</h3>${office.slice(0, 12).map(([s, p]) => mini(p, s, true)).join('') || '<p class="note">אין כרגע נכס של המשרד שמתאים.</p>'}
+  <div class="box"><h3>מנכסי המשרד · ${office.length} מתאימים</h3>${office.slice(0, 12).map(([s, p]) => mini(p, s, true) + (mustCheck(c, p).unknown.length ? `<div class="meta" style="margin:-4px 0 8px">לא ידוע בנכס: ${esc(mustCheck(c, p).unknown.join(', '))}</div>` : '')).join('') || '<p class="note">אין כרגע נכס של המשרד שמתאים.</p>'}
    ${office.length ? `<button class="btn wa sm" style="margin-top:10px" data-sendmatch="${esc(c.id)}">${ic('wa')}שליחת ${Math.min(office.length, 8)} המתאימים ביותר ללקוח</button>` : ''}</div>
   ${mk.length ? `<details class="box"><summary><b>מהשוק – משרדים אחרים · ${mk.length} מתאימים</b></summary><p class="note">סמנו כמה ושלחו בהודעה אחת (בתיאום עם המשרד המפרסם).</p>${mk.slice(0, 20).map(([s, p]) => mini(p, s, false)).join('')}
    <button class="btn wa sm" style="margin-top:10px" data-a="msendSel" data-cid="${esc(c.id)}">${ic('wa')}שליחת המסומנים</button></details>` : ''}</div>`);
@@ -880,6 +946,8 @@ async function prManualSheet(o) {
    database; turning it on = set PORTALS_ON to true. While off: no button, badge, strip, tab or edit fields, and saving
    a property keeps its existing listing details / floors untouched. */
 const PORTALS_ON = false;
+/* property details (lift, safe room, parking, balcony…) are on regardless: they feed matching against a client's must-haves */
+const FEATURES_ON = true;
 let PORT = [], PC = [];
 const PORTALS = { yad2: 'יד2', madlan: 'מדלן', komo: 'קומו', homeless: 'הומלס', onmap: 'onmap', janglo: 'Janglo' };
 const PORTAL_URL = { yad2: 'https://www.yad2.co.il/', madlan: 'https://www.madlan.co.il/', komo: 'https://www.komo.co.il/', homeless: 'https://www.homeless.co.il/', onmap: 'https://www.onmap.co.il/', janglo: 'https://www.janglo.net/' };
@@ -935,9 +1003,9 @@ function portText(p) {
   return { rows: rows.map(([k, v]) => [k, v == null ? '' : String(v)]), desc };
 }
 function portFields(p) {
-  if (!PORTALS_ON) return '';
+  if (!PORTALS_ON && !FEATURES_ON) return '';
   const L = p.listing || {}; const ynSel = (n, v, o = ['יש', 'אין']) => `<select name="${n}"><option value="">—</option>${o.map(x => `<option ${YN(v) === x || (v === true && x === 'כן') || (v === false && x === 'לא') ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
-  return `<details class="full pfx" ${p.exclusive ? 'open' : ''}><summary>פרטים לפרסום ביד2 ובמדלן</summary><div class="form" style="margin-top:8px">
+  return `<details class="full pfx" ${p.exclusive || !PORTALS_ON ? 'open' : ''}><summary>${PORTALS_ON ? 'פרטים לפרסום ביד2 ובמדלן' : 'פרטי הנכס – מעלית, ממ״ד, חניה, מרפסת…'}</summary><div class="form" style="margin-top:8px">
    <label>קומות בבניין<input name="total" inputmode="numeric" value="${esc(p.total ?? '')}"></label>
    <label>מצב הנכס<select name="L_condition"><option value="">—</option>${COND.map(x => `<option ${L.condition === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
    <label>כניסה<input name="L_entry" value="${esc(L.entry || '')}" placeholder="מיידית / גמיש / 1.3.2027"></label>
@@ -948,10 +1016,10 @@ function portFields(p) {
    <label>מרפסת סוכה${ynSel('L_sukkah', L.sukkah, ['כן', 'לא'])}</label>
    <label>פוטנציאל בנייה<select name="L_potential"><option value="">—</option>${POTENTIAL.map(x => `<option ${L.potential === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
    <label>פירוט הפוטנציאל<input name="L_potentialNote" value="${esc(L.potentialNote || '')}" placeholder="שלב, יזם, היתר…"></label>
-   <p class="note full" style="margin:0">הפרטים האלה נדרשים כדי לבקש פרסום. המרפסת והפוטנציאל ייכנסו גם לטקסט של המודעה.</p></div></details>`;
+   <p class="note full" style="margin:0">${PORTALS_ON ? 'הפרטים האלה נדרשים כדי לבקש פרסום. המרפסת והפוטנציאל ייכנסו גם לטקסט של המודעה.' : 'לפי הפרטים האלה הנכס מותאם ללקוחות: לקוח שחייב מעלית לא יקבל הצעה לנכס שסומן "אין מעלית".'}</p></div></details>`;
 }
 function portRead(d, old = {}) {
-  if (!PORTALS_ON) return { total: old.total ?? null, listing: old.listing || {} };
+  if (!PORTALS_ON && !FEATURES_ON) return { total: old.total ?? null, listing: old.listing || {} };
   const L0 = old.listing || {};
   return { total: d.total ? +String(d.total).replace(/\D/g, '') || null : null,
     listing: { ...(old.listing || {}), condition: d.L_condition || '', entry: (d.L_entry || '').trim(), parking: d.L_parking || '', elevator: ynOf(d.L_elevator), mamad: ynOf(d.L_mamad), storage: ynOf(d.L_storage),
@@ -1494,6 +1562,7 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-import]'))) { const x = INBOX.find(i => i.id === t.dataset.import); const pre = { ...parseListing(x.body || ''), desc: x.body, _inbox: x.id, price: x.price || undefined, sqm: x.sqm || undefined, rooms: x.rooms || undefined, hood: x.hood || undefined, address: x.address || undefined, exclusive: !!x.exclusive, source: 'וואטסאפ' }; editSheet(null, pre); return; }
     if ((t = q('[data-ignore]'))) { await decideInbox(t.dataset.ignore, 'ignored'); render(); toast('הוסר מהרשימה'); return; }
     if ((t = q('[data-sendmatch]'))) { const c = clients[t.dataset.sendmatch]; sendSheet(matches(c).slice(0, 8).map(p => p.id), c.id); return; }
+    if ((t = q('[data-ownerupd]'))) { ownerSheet(t.dataset.ownerupd); return; }
     if ((t = q('[data-react]'))) { await setReaction(t.dataset.rc, t.dataset.ri, t.dataset.react); return; }
     if ((t = q('[data-editcli]'))) { clientSheet(t.dataset.editcli); return; }
     if ((t = q('[data-signadd]'))) { const phones = new Set(Object.values(clients).map(c => String(c.phone || '').replace(/\D/g, '').slice(-9))); const s = SIGN.filter(x => !phones.has(String(x.client_phone || '').replace(/\D/g, '').slice(-9)))[+t.dataset.signadd]; clientSheet(null, { name: s.client_name, phone: s.client_phone, budget: s.prop_price || '', notes: `מאפליקציית ההחתמות (${dmy(s.created_at)}): ${s.type_name || ''}${s.addr ? ' – ' + s.addr : ''}`, source: 'החתמות' }); return; }
@@ -1555,6 +1624,8 @@ document.addEventListener('click', async e => {
     if (a === 'reload') { closeSheet(); await loadAll(); render(); toast('עודכן'); }
     if (a === 'logout') { await sb.auth.signOut(); me = ''; location.reload(); }
     if (a === 'autofill') { const o = parseListing($('#pasteTxt').value); const f = $('#pform'); for (const [k, v] of Object.entries(o)) { const x = f.elements[k]; if (!x || x instanceof RadioNodeList) continue; if (x.type === 'checkbox') x.checked = !!v; else x.value = v; } if (!f.elements.desc.value) f.elements.desc.value = $('#pasteTxt').value; toast(Object.keys(o).length ? 'מולאו ' + Object.keys(o).length + ' שדות – כדאי לבדוק' : 'לא זוהו פרטים'); }
+    if (a === 'ownerWa') { const ph = $('#ownPhone').value.trim(); if (!ph) return toast('חסר טלפון של בעל הנכס'); window.open(wa(ph, $('#ownMsg').value), '_blank', 'noopener'); return; }
+    if (a === 'ownerCopy') { navigator.clipboard?.writeText($('#ownMsg').value).then(() => toast('ההודעה הועתקה')).catch(() => toast('ההעתקה נחסמה')); return; }
     if (a === 'openWa') { const ph = $('#cliPhone')?.value || ''; const link = ph ? wa(ph, $('#msg').value) : 'https://wa.me/?text=' + encodeURIComponent($('#msg').value); window.open(link, '_blank', 'noopener'); await afterSendSafe(); }
     if (a === 'shareImgs') { await shareWithImages(); await afterSendSafe(); }
     if (a === 'copyMsg') { navigator.clipboard?.writeText($('#msg').value).then(() => toast('ההודעה הועתקה')).catch(() => toast('ההעתקה נחסמה')); await afterSendSafe(); }
