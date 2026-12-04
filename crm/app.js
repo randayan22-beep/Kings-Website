@@ -79,7 +79,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
-  await Promise.all([loadToday(), prLoad(), portLoad()]);
+  await Promise.all([loadToday(), prLoad(), portLoad(), isAdmin() ? afLoad() : null]);
   loadedAt = Date.now();
   signThumbs();
 }
@@ -777,7 +777,7 @@ function pwSheet(first) {
 function meSheet() {
   const a = ag(me);
   sheet(`<div class="sh"><h2>${esc(a?.name || '')}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="appfb">משובים מהסוכנים</button>` : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
    <p class="note" style="margin-top:22px;text-align:center"><button class="lnk" data-a="print" style="color:var(--mute);font-size:13px">הזמנת שמשוניות / כרטיסי ביקור</button></p></div>`);
 }
 
@@ -1123,6 +1123,122 @@ function viewPortals() {
   ${done.length ? `<section class="sec"><h3>היסטוריה</h3><div class="rows">${done.map(r => `<div class="mrow" data-open="${esc(r.property_id)}"><div class="grow"><b>${esc(props[r.property_id].title)}</b><div class="meta">${esc(ag(r.agent_key)?.name || '')} · ${ST[r.status] || r.status}${r.reject_reason ? ': ' + esc(r.reject_reason) : ''} · ${esc(dmy(r.decided_at || r.created_at))}</div></div></div>`).join('')}</div></section>` : ''}`;
 }
 
+/* ---------- feedback (pilot): any agent, any screen – record what's wrong or what to improve ----------
+   Saved with the screen's context (+ screenshot) and a transcript, for Ran (and Claude) to go through. */
+const AF = { rec: null, chunks: [], stream: null, t0: 0, timer: null, blob: null, shot: null, ctx: null, page: '', sending: false, dur: 0 };
+const AF_MAX = 180;
+function afContext() {
+  const S = $('#sheet'); const open = $('#ov').classList.contains('on');
+  const tabName = { today: 'היום', props: 'נכסים', clients: 'לקוחות', market: 'שוק', inbox: 'נכסים שהתקבלו', recruit: 'הזדמנויות', team: 'הצוות', print: 'אישורי הדפסה', portals: 'פרסום בלוחות', appfb: 'משובים מהסוכנים' }[tab] || tab;
+  const sheetTitle = open ? (S.querySelector('.sh h2')?.textContent || '').trim() : '';
+  const page = tabName + (sheetTitle ? ' › ' + sheetTitle : '');
+  const ctx = { tab, tabName, sheet: open ? { title: sheetTitle, data: { ...S.dataset }, form: S.querySelector('form')?.id || null } : null,
+    scrollY: Math.round(open ? (S.querySelector('.sbody')?.scrollTop || 0) : scrollY), viewport: `${innerWidth}x${innerHeight}@${devicePixelRatio}`,
+    ua: navigator.userAgent, standalone: matchMedia('(display-mode: standalone)').matches, url: location.href, viewAs: (typeof TV !== 'undefined' && TV.as) || null,
+    filters: { props: typeof F !== 'undefined' ? F : null, market: typeof MF !== 'undefined' ? MF : null }, at: new Date().toISOString() };
+  return { page, ctx };
+}
+async function afShot() {
+  try {
+    if (!window.html2canvas) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
+    const c = await Promise.race([
+      window.html2canvas(document.body, { x: scrollX, y: scrollY, width: innerWidth, height: innerHeight, windowWidth: innerWidth, windowHeight: innerHeight, scale: Math.min(1.5, devicePixelRatio || 1), useCORS: true, logging: false, backgroundColor: '#f4f1ea', ignoreElements: el => el.id === 'afBtn' || el.id === 'afPanel' }),
+      new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 6000))]);
+    let q = 0.6, url = c.toDataURL('image/jpeg', q);
+    while (url.length > 1400000 && q > 0.2) { q -= 0.15; url = c.toDataURL('image/jpeg', q); }
+    return url.length < 1400000 ? url : null;
+  } catch (_) { return null; }
+}
+async function afOpen() {
+  const btn = $('#afBtn'); if (btn.classList.contains('busy')) return;
+  if (!me) return toast('צריך להתחבר קודם');
+  btn.classList.add('busy');
+  const { page, ctx } = afContext(); AF.page = page; AF.ctx = ctx; AF.blob = null; AF.shot = await afShot();
+  btn.classList.remove('busy');
+  $('#afPanel').innerHTML = `<div class="box"><div class="hd"><h2>משוב על המסך</h2><button class="x" data-af="close" aria-label="סגירה">×</button></div>
+   <div class="where">המסך: <b>${esc(page)}</b></div>
+   <div class="afrec"><button class="mic" data-af="rec" aria-label="התחלת הקלטה">הקלטה</button><div><div class="t" id="afT">0:00</div><div class="s" id="afS">לוחצים, מסבירים מה לא עובד או מה לשפר, ולוחצים שוב לסיום (עד 3 דקות)</div></div></div>
+   <div id="afPlay"></div>
+   <textarea id="afNote" placeholder="אפשר גם (או רק) לכתוב כאן"></textarea>
+   ${AF.shot ? `<label class="afshot"><input type="checkbox" id="afWithShot" checked><img src="${AF.shot}" alt="">לצרף צילום של המסך</label>` : ''}
+   <div class="acts"><button class="btn pri" data-af="send">שליחה</button><button class="btn q" data-af="close">ביטול</button></div></div>`;
+  $('#afPanel').classList.add('on');
+}
+function afStopTracks() { AF.stream?.getTracks().forEach(t => t.stop()); AF.stream = null; clearInterval(AF.timer); }
+function afClose() { if (AF.rec?.state === 'recording') { AF.rec.onstop = null; AF.rec.stop(); } afStopTracks(); $('#afPanel').classList.remove('on'); $('#afPanel').innerHTML = ''; }
+async function afToggle() {
+  const b = $('#afPanel [data-af=rec]');
+  if (AF.rec?.state === 'recording') { AF.rec.stop(); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return toast('הדפדפן לא תומך בהקלטה – אפשר לכתוב');
+  try { AF.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch (_) { return toast('אין גישה למיקרופון – אפשר לאשר בהגדרות או לכתוב'); }
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+  AF.rec = new MediaRecorder(AF.stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
+  AF.chunks = []; AF.blob = null; $('#afPlay').innerHTML = '';
+  AF.rec.ondataavailable = e => e.data.size && AF.chunks.push(e.data);
+  AF.rec.onstop = () => {
+    AF.dur = Math.round((Date.now() - AF.t0) / 1000);
+    afStopTracks(); AF.blob = new Blob(AF.chunks, { type: AF.rec.mimeType || 'audio/webm' });
+    b.classList.remove('on'); b.textContent = 'מחדש'; b.setAttribute('aria-label', 'הקלטה מחדש');
+    $('#afS').textContent = 'ההקלטה מוכנה – אפשר לשמוע ולשלוח';
+    $('#afPlay').innerHTML = `<audio controls src="${URL.createObjectURL(AF.blob)}"></audio>`;
+  };
+  AF.rec.start(1000); AF.t0 = Date.now(); b.classList.add('on'); b.textContent = 'סיום'; b.setAttribute('aria-label', 'סיום הקלטה'); $('#afS').textContent = 'מקליט… מסבירים ולוחצים "סיום"';
+  AF.timer = setInterval(() => { const t = Math.floor((Date.now() - AF.t0) / 1000); const el = $('#afT'); if (el) el.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; if (t >= AF_MAX && AF.rec?.state === 'recording') AF.rec.stop(); }, 250);
+}
+async function afSend() {
+  if (AF.sending) return; if (AF.rec?.state === 'recording') return toast('קודם לסיים את ההקלטה');
+  const note = ($('#afNote')?.value || '').trim();
+  if (!AF.blob && !note) return toast('צריך להקליט או לכתוב משהו');
+  AF.sending = true; const sb_ = $('#afPanel [data-af=send]'); sb_.disabled = true; sb_.textContent = 'שומר…';
+  try {
+    let audio = null, transcript = null;
+    if (AF.blob) {
+      audio = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(AF.blob); });
+      try {
+        const r = await fetch('/api/voice?kind=feedback', { method: 'POST', headers: { ...(await authHdr()), 'Content-Type': AF.blob.type }, body: AF.blob });
+        if (r.ok) transcript = (await r.json()).text || null;
+      } catch (_) { }
+    }
+    const withShot = $('#afWithShot') ? $('#afWithShot').checked : false;
+    const { error } = await sb.from('crm_feedback').insert({ agent_key: me, page: AF.page, context: AF.ctx, note: note || null, transcript, audio, audio_type: AF.blob?.type || null, duration_s: AF.blob ? AF.dur : null, shot: withShot ? AF.shot : null });
+    if (error) throw error;
+    afClose(); toast('תודה! המשוב נשמר ✓');
+    if (isAdmin()) { AFL.list = null; if (tab === 'appfb') render(); }
+  } catch (e) { toast('השמירה נכשלה: ' + (e.message || e)); sb_.disabled = false; sb_.textContent = 'שליחה'; }
+  finally { AF.sending = false; }
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#afBtn')) { afOpen(); return; }
+  const t = e.target.closest('#afPanel [data-af]'); if (t) { const a = t.dataset.af; if (a === 'close') afClose(); if (a === 'rec') afToggle(); if (a === 'send') afSend(); return; }
+  if (e.target.id === 'afPanel') afClose();
+});
+
+/* admin: the feedback list */
+const AFL = { list: null, show: 'new', loading: false };
+async function afLoad() {
+  if (AFL.loading) return; AFL.loading = true;
+  const { data, error } = await sb.from('crm_feedback').select('id,created_at,agent_key,page,context,note,transcript,audio_type,duration_s,status,admin_note,resolved_at').order('created_at', { ascending: false }).limit(300);
+  AFL.loading = false; AFL.list = error ? [] : data; if (tab === 'appfb') render();
+}
+function viewAppFeedback() {
+  if (!AFL.list) { afLoad(); return `${back('today', 'היום')}<div class="empty">טוען…</div>`; }
+  const rows = AFL.list.filter(f => AFL.show === 'all' || f.status === 'new');
+  const n = AFL.list.filter(f => f.status === 'new').length;
+  return `${back('today', 'היום')}<h2 class="vt">משובים מהסוכנים</h2>
+   <div class="seg">${[['new', `חדשים${n ? ` (${n})` : ''}`], ['all', 'הכל']].map(([k, l]) => `<button class="${AFL.show === k ? 'on' : ''}" data-afshow="${k}">${l}</button>`).join('')}</div>
+   ${rows.length ? rows.map(f => `<div class="prq afitem"><div class="grow">
+     <b>${esc(ag(f.agent_key)?.name || f.agent_key)}</b> <span class="meta">· ${esc(dmy(f.created_at))} ${esc(new Date(f.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))}</span>${f.status !== 'new' ? ` <span class="b b-site">${f.status === 'done' ? 'טופל' : 'לא לטיפול'}</span>` : ''}
+     <div class="ctx">מסך: ${esc(f.page || '')}${f.duration_s ? ` · הקלטה ${f.duration_s} שנ׳` : ''}</div>
+     ${f.transcript ? `<div class="tr">🎙 ${esc(f.transcript)}</div>` : f.audio_type ? '<div class="ctx">(בלי תמלול – אפשר להאזין)</div>' : ''}
+     ${f.note ? `<div class="tr">✍️ ${esc(f.note)}</div>` : ''}
+     <div id="afx-${f.id}"></div>
+     <div class="acts">${f.audio_type ? `<button class="btn sm" data-afplay="${f.id}">▶ האזנה</button>` : ''}<button class="btn sm q" data-afshot="${f.id}">צילום מסך</button>
+      ${f.status === 'new' ? `<button class="btn sm pri" data-afdone="${f.id}">טופל ✓</button>` : `<button class="btn sm q" data-afreopen="${f.id}">החזרה לחדשים</button>`}</div></div></div>`).join('')
+     : `<div class="rows"><div class="mrow"><span class="meta">${AFL.show === 'new' ? 'אין משובים חדשים.' : 'עוד אין משובים.'}</span></div></div>`}`;
+}
+async function afFetch(id, col) { const { data, error } = await sb.from('crm_feedback').select(col).eq('id', id).single(); if (error) throw error; return data[col]; }
+
 /* ---------- "היום": daily work for each agent ---------- */
 // Follow-up plans: a sequence of tasks that starts when a client is added, after a viewing, or to revive a quiet client.
 const PLANS = {
@@ -1313,6 +1429,7 @@ function viewToday() {
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
   <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
   ${prStrip()}
+  ${isAdmin() && !TV.as && AFL.list?.some(f => f.status === 'new') ? `<button class="strip" data-tab="appfb"><span><b>משובים:</b> ${(n => n === 1 ? 'משוב חדש אחד' : n + ' משובים חדשים')(AFL.list.filter(f => f.status === 'new').length)} מהסוכנים</span><span>›</span></button>` : ''}
   ${portStrip()}
   ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
   ${idle ? `<button class="strip" data-tab="team"><span><b>צוות:</b> ${idle} ${idle === 1 ? 'סוכן בלי פעילות' : 'סוכנים בלי פעילות'} השבוע</span><span>›</span></button>` : ''}
@@ -1448,7 +1565,7 @@ function rebuildMsg() {
 }
 /* Navigation that the phone's back gesture / back button understands: an open sheet and an inner screen
    (inbox, recruit, team, print) each add a history entry, so "back" closes the sheet or returns to the main tab. */
-const SUB = { inbox: 'props', recruit: 'market', team: 'today', print: 'today', portals: 'today' };
+const SUB = { inbox: 'props', recruit: 'market', team: 'today', print: 'today', portals: 'today', appfb: 'today' };
 const NAV = { sheet: false, skip: 0, q: [] };
 /* own history entries: pushes wait while a "back" we started is still in flight, so entries never get mixed up */
 function navPush(k) { if (NAV.skip) NAV.q.push(k); else history.pushState({ k }, ''); }
@@ -1503,7 +1620,7 @@ function render() {
   const on = SUB[tab] || tab;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button class="${on === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   const a = ag(me); $('#meBtn').innerHTML = `<span>${esc(a ? a.name : '')}</span>${a ? av(me) : ''}`;
-  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint, portals: viewPortals }[tab]();
+  $('#app').innerHTML = { today: viewToday, props: viewProps, clients: viewClients, market: viewMarket, recruit: viewRecruit, inbox: viewInbox, team: viewTeam, print: viewPrint, portals: viewPortals, appfb: viewAppFeedback }[tab]();
   $('#app').classList.toggle('slim', tab !== 'props');
   $('#fab').style.display = tab === 'props' ? '' : 'none'; selbar();
 }
@@ -1578,6 +1695,10 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
     if ((t = q('[data-prkind]'))) { const f = $('#prform'); await printSheet(t.dataset.prkind, f?.elements.for?.value || PR.for || me); return; }
+    if ((t = q('[data-afshow]'))) { AFL.show = t.dataset.afshow; render(); return; }
+    if ((t = q('[data-afplay]'))) { const id = t.dataset.afplay; t.disabled = true; const a = await afFetch(id, 'audio'); t.disabled = false; const box = $('#afx-' + id); box.innerHTML = `<audio controls autoplay src="${a}" style="width:100%;margin-top:8px"></audio>`; return; }
+    if ((t = q('[data-afshot]'))) { const id = t.dataset.afshot; t.disabled = true; const sh = await afFetch(id, 'shot'); t.disabled = false; const box = $('#afx-' + id); if (!sh) { toast('אין צילום מסך למשוב הזה'); return; } box.insertAdjacentHTML('beforeend', `<img class="shot" src="${sh}" alt="צילום המסך">`); t.remove(); return; }
+    if ((t = q('[data-afdone]')) || (t = q('[data-afreopen]'))) { const id = t.dataset.afdone || t.dataset.afreopen; const done = !!t.dataset.afdone; const { error } = await sb.from('crm_feedback').update({ status: done ? 'done' : 'new', resolved_at: done ? new Date().toISOString() : null }).eq('id', id); if (error) throw error; const f = AFL.list.find(x => x.id === id); if (f) f.status = done ? 'done' : 'new'; render(); return; }
     if ((t = q('[data-prph]'))) { const u = t.dataset.prph; const i = PR.photos.indexOf(u); if (i >= 0) PR.photos.splice(i, 1); else if (PR.photos.length < 3) PR.photos.push(u); else return toast('עד 3 תמונות'); const f = $('#prform'); const keep = Object.fromEntries(new FormData(f)); await printSheet('flyer', keep.for || PR.for); const f2 = $('#prform'); for (const [k, v] of Object.entries(keep)) if (f2.elements[k] && !['prop', 'for'].includes(k) && f2.elements[k].type !== 'radio') f2.elements[k].value = v; prPreview(); return; }
     if ((t = q('[data-pr1]'))) { await prFirstDecide(t.dataset.pr1, 'approved'); toast('אושר – עבר לרן'); return; }
     if ((t = q('[data-prundo]'))) { await prFirstDecide(t.dataset.prundo, null); return; }
