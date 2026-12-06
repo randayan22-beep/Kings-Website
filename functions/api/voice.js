@@ -100,19 +100,23 @@ export async function onRequestPost({ request, env }) {
   if (!env.AI) return json({ error: 'no_ai_binding', message: 'Workers AI לא מחובר לפרויקט (Settings → Bindings).' }, 503);
   const agent = await agentOf(request).catch(() => null);
   if (!agent) return json({ error: 'unauthorized' }, 401);
-  const kind = new URL(request.url).searchParams.get('kind') === 'property' ? 'property' : 'client';
+  const qk = new URL(request.url).searchParams.get('kind');
+  const kind = qk === 'property' ? 'property' : qk === 'feedback' ? 'feedback' : 'client';
   const buf = await request.arrayBuffer();
   if (!buf.byteLength) return json({ error: 'empty' }, 400);
   if (buf.byteLength > MAX_BYTES) return json({ error: 'too_large' }, 413);
 
   let text = '';
   try {
-    const r = await env.AI.run(STT, { audio: b64(buf), language: 'he', vad_filter: true, initial_prompt: 'הערה של סוכן נדל"ן בירושלים: לקוח, נכס, חדרים, מטר, מיליון שקל, שכונה, רחביה, טלביה, קטמון, בקעה, ארנונה.' });
+    const prompt = kind === 'feedback' ? 'משוב של סוכן נדל"ן על אפליקציית ה-CRM: מסך, כפתור, לשונית, נכסים, לקוחות, שוק, סינון, תקלה, לא עובד, הייתי רוצה ש.'
+      : 'הערה של סוכן נדל"ן בירושלים: לקוח, נכס, חדרים, מטר, מיליון שקל, שכונה, רחביה, טלביה, קטמון, בקעה, ארנונה.';
+    const r = await env.AI.run(STT, { audio: b64(buf), language: 'he', vad_filter: true, initial_prompt: prompt });
     text = (r?.text || (r?.segments || []).map(s => s.text).join(' ') || '').trim();
   } catch (e) { return json({ error: 'stt_failed', message: String(e?.message || e) }, 502); }
   // Whisper fills silence/mumbling with stock phrases ("תודה רבה", subtitle credits); treat those as no speech
   if (!text || /^(תודה( רבה)?|כתוביות[^.]*|תורגם[^.]*|thank you)[.!]?$/i.test(text)) return json({ error: 'no_speech' }, 422);
 
+  if (kind === 'feedback') return json({ kind, text }); // feedback: the transcript is all we need
   let fields = {};
   for (const model of LLMS) { // fallback model if the first fails or returns no JSON; the transcript alone is still useful
     try {
