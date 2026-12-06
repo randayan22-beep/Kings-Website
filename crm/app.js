@@ -54,8 +54,8 @@ const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '';
 const purl = s => !s ? '' : s.startsWith('sb:') ? `${SB}/storage/v1/object/public/property-photos/${s.slice(3)}` : s.startsWith('w/') ? 'https://www.kings-jerusalem.com/img/' + s : /^(m:|p:)/.test(s) ? B44 + (s.startsWith('m:') ? 'mp/public/' : 'public/') + '695ef89753c5a9fa95b0602f/' + s.slice(2) : s;
 const thumb = (s, w) => { const u = purl(s); return /^https:\/\/fqnvnaprmoujmxlizhva/.test(u) ? 'https://wsrv.nl/?url=' + encodeURIComponent(u.slice(8)) + '&w=' + w + '&fit=inside&we&output=webp&q=78' : u; };
 const ppm = (price, sqm) => price && sqm ? '₪' + Math.round(price / sqm).toLocaleString('he-IL') + ' למ״ר' : '';
-const MKT_START = '2026-11-29'; /* first crawl: everything was "first seen" that day, so it isn't new */
-const isNew = (d, days = 3) => d && String(d) > MKT_START && (Date.now() - new Date(d).getTime()) < days * 864e5;
+/* market: a listing found on its office's first crawl (baseline) is that office's existing stock, not new */
+const isNew = (m, days = 3) => !!m && !m.baseline && !!m.first && (Date.now() - new Date(m.first).getTime()) < days * 864e5;
 const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.message ? ': ' + e.message : '')); };
 
 /* ---------- data ---------- */
@@ -68,7 +68,7 @@ async function loadAll() {
     sb.from('crm_properties').select('*').order('created_at', { ascending: false }),
     sb.from('crm_property_private').select('*'),
     sb.from('crm_clients').select('*').order('created_at', { ascending: false }),
-    sb.from('market_listings').select('id,source,url,title,hood,type,rooms,sqm,price,prev_price,price_changed_at,thumb_path,first_seen,last_seen,addr:raw->>address').is('removed_at', null).order('first_seen', { ascending: false }).limit(3000),
+    sb.from('market_listings').select('id,source,url,title,hood,type,rooms,sqm,price,prev_price,price_changed_at,thumb_path,first_seen,last_seen,baseline,addr:raw->>address').is('removed_at', null).eq('expired', false).order('first_seen', { ascending: false }).limit(5000),
     sb.from('crm_inbox').select('*').is('decision', null).order('received_at', { ascending: false }),
     sb.rpc('crm_sign_clients'),
   ]);
@@ -322,10 +322,10 @@ const ranked = (c, list) => list.map(p => [score(c, p), p]).filter(x => x[0] >= 
 const officeOpen = () => all().filter(p => p.status !== 'נמכר' && p.status !== 'מוקפא');
 const matches = c => ranked(c, officeOpen()).map(x => x[1]);
 function mini(p, s, own) {
-  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b>${!own && isNew(p.first, 7) ? ' <span class="b b-new">חדש</span>' : ''} <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר', own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
+  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b>${!own && isNew(p, 7) ? ' <span class="b b-new">חדש</span>' : ''} <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר', own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
 }
 function clientDetail(id) {
-  const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1].first, 7) ? 1 : 0) - (isNew(a[1].first, 7) ? 1 : 0) || b[0] - a[0]);
+  const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1], 7) ? 1 : 0) - (isNew(a[1], 7) ? 1 : 0) || b[0] - a[0]);
   sheet(`<div class="sh"><h2>${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <div class="meta">${[c.phone, 'סוכן: ' + (ag(c.agent)?.name || ''), c.source && 'מקור: ' + c.source, c.created && 'מאז ' + dmy(c.created)].filter(Boolean).map(esc).join(' · ')}</div>
   <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button>${c.phone ? `<a class="btn sm" href="${wa(c.phone)}" target="_blank" rel="noopener">${ic('wa')}וואטסאפ ללקוח</a>` : ''}${readyFor(c).length ? `<button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}${readyFor(c).length} נכסים מוכנים לשליחה</button>` : ''}</div>
@@ -343,7 +343,7 @@ function viewClients() {
   const mine = Object.values(clients).filter(c => c.agent === me || isAdmin());
   const cs = mine.filter(c => !CF.q || [c.name, c.phone, c.notes, (c.hoods || []).join(' ')].join(' ').includes(CF.q)).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
   const phones = new Set(mine.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
-  const fresh = MKT.filter(m => isNew(m.first, 7));
+  const fresh = MKT.filter(m => isNew(m, 7));
   const sign = SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)));
   return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn imp" data-a="import">${ic('phone')}ייבוא</button><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
   ${mine.filter(c => c.agent === me).length < 5 ? `<button class="strip gold" data-a="import"><span><b>ייבוא הלקוחות שלי</b> מאנשי הקשר בטלפון – המערכת מציעה, את/ה מאשר/ת</span><span>›</span></button>` : ''}
@@ -606,9 +606,9 @@ function applyF(S, list, market = false) {
   return list.filter(m => (!S.hoods.length || S.hoods.includes(m.hood)) && (!S.srcs.length || S.srcs.includes(m.src)) && (!S.types.length || S.types.includes(m.type))
     && inRange(m.rooms, S.rMin, S.rMax) && inRange(m.price, S.pMin, S.pMax) && inRange(m.sqm, S.sMin, S.sMax)
     && (S.ppmMax === '' || (m.price && m.sqm && m.price / m.sqm <= +S.ppmMax))
-    && (S.age === '' || ((!market || String(m.first) > MKT_START) && ageDays(m) < +S.age))
+    && (S.age === '' || ((!market || !m.baseline) && ageDays(m) < +S.age))
     && (!S.drop || (m.prev_price && m.price < m.prev_price)) && (S.site !== 'on' || m.onSite) && (S.site !== 'off' || !m.onSite))
-    .sort({ new: (a, b) => String(b.first || '').localeCompare(String(a.first || '')), low: (a, b) => (a.price || 9e12) - (b.price || 9e12), high: (a, b) => (b.price || 0) - (a.price || 0), sqm: (a, b) => (b.sqm || 0) - (a.sqm || 0), ppm: (a, b) => (a.price && a.sqm ? a.price / a.sqm : 9e12) - (b.price && b.sqm ? b.price / b.sqm : 9e12) }[S.sort] || (() => 0));
+    .sort({ new: (a, b) => (a.baseline ? 1 : 0) - (b.baseline ? 1 : 0) || String(b.first || '').localeCompare(String(a.first || '')), low: (a, b) => (a.price || 9e12) - (b.price || 9e12), high: (a, b) => (b.price || 0) - (a.price || 0), sqm: (a, b) => (b.sqm || 0) - (a.sqm || 0), ppm: (a, b) => (a.price && a.sqm ? a.price / a.sqm : 9e12) - (b.price && b.sqm ? b.price / b.sqm : 9e12) }[S.sort] || (() => 0));
 }
 const mFiltered = () => applyF(MF, MF.q ? MKT.filter(m => [m.title, m.hood, m.addr, m.src].join(' ').includes(MF.q)) : MKT, true);
 const countBy = (list, k) => { const o = {}; for (const m of list) if (m[k]) o[m[k]] = (o[m[k]] || 0) + 1; return Object.entries(o).sort((a, b) => b[1] - a[1]); };
@@ -646,7 +646,7 @@ function viewMarket() {
    <button class="btn fbtn ${fCount(MF) ? 'pri' : ''}" data-a="mfilter" data-kind="market" aria-label="סינון ומיון">${ic('filter')}<span>סינון${fCount(MF) ? ` (${fCount(MF)})` : ''}</span></button></div>
   ${fCount(MF) ? `<p class="count">${fSummary(MF)} · <button class="lnk" data-a="mclear" data-kind="market">ניקוי</button></p>` : ''}
   <p class="count">${r.length} מודעות מ-${srcs} משרדים${msel.size ? ` · ${msel.size} מסומנות` : ''}${nd ? ` · <button class="lnk" data-tab="recruit">${nd} הזדמנויות גיוס</button>` : ''}</p>
-  <div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ''}</div><div class="grow"><b>${money(m.price)}</b>${isNew(m.first) ? ' <span class="new">חדש</span>' : ''}${m.prev_price && m.price < m.prev_price ? ` <span class="late">ירד מ-${money(m.prev_price)}</span>` : ''}<div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר', ppm(m.price, m.sqm)].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · מ-${esc(dmy(m.first))} · <a href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div></div></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
+  <div class="list">${r.slice(0, MF.shown).map(m => `<div class="lc ${msel.has(m.id) ? 'picked' : ''}"><input type="checkbox" class="mchk" data-mpick="${esc(m.id)}" ${msel.has(m.id) ? 'checked' : ''} aria-label="בחירה"><div class="ph">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ''}</div><div class="grow"><b>${money(m.price)}</b>${isNew(m) ? ' <span class="new">חדש</span>' : ''}${m.prev_price && m.price < m.prev_price ? ` <span class="late">ירד מ-${money(m.prev_price)}</span>` : ''}<div class="ttl" style="margin-top:2px">${esc(m.title)}</div><div class="meta">${[m.hood, m.rooms && m.rooms + ' חד׳', m.sqm && m.sqm + ' מ״ר', ppm(m.price, m.sqm)].filter(Boolean).map(esc).join(' · ')}</div><div class="meta">${esc(m.src)} · מ-${esc(dmy(m.first))} · <a href="${esc(m.url)}" target="_blank" rel="noopener">למודעה</a></div></div></div>`).join('') || '<div class="empty">אין מודעות בסינון הזה.</div>'}</div>
   ${r.length > MF.shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-a="more">הצגת עוד ${Math.min(60, r.length - MF.shown)}</button></div>` : ''}`;
 }
 function marketMsg(ms, c, lang = 'he') {
@@ -1407,7 +1407,7 @@ async function markSent(cid, ids, status = 'sent') {
 function readyFor(c, max = 6) {
   const done = sentSet(c.id);
   const office = ranked(c, officeOpen()).filter(([s, p]) => s >= 60 && !done.has(p.id)).map(([s, p]) => ({ k: 'o', s, p, fresh: daysSince(p.created) <= 14 }));
-  const mk = ranked(c, MKT).filter(([s, m]) => s >= 60 && !done.has(m.id)).map(([s, m]) => ({ k: 'm', s, p: m, fresh: isNew(m.first, 14) }));
+  const mk = ranked(c, MKT).filter(([s, m]) => s >= 60 && !done.has(m.id)).map(([s, m]) => ({ k: 'm', s, p: m, fresh: isNew(m, 14) }));
   return [...office, ...mk].sort((a, b) => (b.k === 'o') - (a.k === 'o') || (b.fresh - a.fresh) || b.s - a.s).slice(0, max);
 }
 function staleClients(k) {
