@@ -1157,7 +1157,7 @@ async function afOpen() {
   btn.classList.remove('busy');
   $('#afPanel').innerHTML = `<div class="box"><div class="hd"><h2>משוב על המסך</h2><button class="x" data-af="close" aria-label="סגירה">×</button></div>
    <div class="where">המסך: <b>${esc(page)}</b></div>
-   <div class="afrec"><button class="mic" data-af="rec" aria-label="התחלת הקלטה">הקלטה</button><div><div class="t" id="afT">0:00</div><div class="s" id="afS">לוחצים, מסבירים מה לא עובד או מה לשפר, ולוחצים שוב לסיום (עד 3 דקות)</div></div></div>
+   <div class="afrec"><button class="mic" data-af="rec" aria-label="התחלת הקלטה">הקלטה</button><div><div class="t" id="afT">0:00</div><div class="s" id="afS">לוחצים "הקלטה", מסבירים מה לא עובד או מה לשפר, ולוחצים "שליחה" (עד 3 דקות)</div></div></div>
    <div id="afPlay"></div>
    <textarea id="afNote" placeholder="אפשר גם (או רק) לכתוב כאן"></textarea>
    ${AF.shot ? `<label class="afshot"><input type="checkbox" id="afWithShot" checked><img src="${AF.shot}" alt="">לצרף צילום של המסך</label>` : ''}
@@ -1183,11 +1183,13 @@ async function afToggle() {
     $('#afS').textContent = 'ההקלטה מוכנה – אפשר לשמוע ולשלוח';
     $('#afPlay').innerHTML = `<audio controls src="${URL.createObjectURL(AF.blob)}"></audio>`;
   };
-  AF.rec.start(1000); AF.t0 = Date.now(); b.classList.add('on'); b.textContent = 'סיום'; b.setAttribute('aria-label', 'סיום הקלטה'); $('#afS').textContent = 'מקליט… מסבירים ולוחצים "סיום"';
+  AF.rec.start(1000); AF.t0 = Date.now(); b.classList.add('on'); b.textContent = 'עצירה'; b.setAttribute('aria-label', 'עצירת ההקלטה'); $('#afS').textContent = 'מקליט… כשמסיימים לוחצים "שליחה"';
   AF.timer = setInterval(() => { const t = Math.floor((Date.now() - AF.t0) / 1000); const el = $('#afT'); if (el) el.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; if (t >= AF_MAX && AF.rec?.state === 'recording') AF.rec.stop(); }, 250);
 }
 async function afSend() {
-  if (AF.sending) return; if (AF.rec?.state === 'recording') return toast('קודם לסיים את ההקלטה');
+  if (AF.sending) return;
+  /* pressing send while recording: stop, keep what was recorded, and send it */
+  if (AF.rec?.state === 'recording') await new Promise(ok => { const done = AF.rec.onstop; AF.rec.onstop = () => { done?.(); ok(); }; AF.rec.stop(); });
   const note = ($('#afNote')?.value || '').trim();
   if (!AF.blob && !note) return toast('צריך להקליט או לכתוב משהו');
   AF.sending = true; const sb_ = $('#afPanel [data-af=send]'); sb_.disabled = true; sb_.textContent = 'שומר…';
@@ -1226,6 +1228,7 @@ function viewAppFeedback() {
   const rows = AFL.list.filter(f => AFL.show === 'all' || f.status === 'new');
   const n = AFL.list.filter(f => f.status === 'new').length;
   return `${back('today', 'היום')}<h2 class="vt">משובים מהסוכנים</h2>
+   ${n ? `<div class="crumb"><span>כל המשובים החדשים בטקסט אחד, מוכן להדבקה בשיחה עם Claude.</span><button class="btn sm pri" data-a="afCopy" style="margin-inline-start:auto">העתקה ל-Claude (${n})</button></div>` : ''}
    <div class="seg">${[['new', `חדשים${n ? ` (${n})` : ''}`], ['all', 'הכל']].map(([k, l]) => `<button class="${AFL.show === k ? 'on' : ''}" data-afshow="${k}">${l}</button>`).join('')}</div>
    ${rows.length ? rows.map(f => `<div class="prq afitem"><div class="grow">
      <b>${esc(ag(f.agent_key)?.name || f.agent_key)}</b> <span class="meta">· ${esc(dmy(f.created_at))} ${esc(new Date(f.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))}</span>${f.status !== 'new' ? ` <span class="b b-site">${f.status === 'done' ? 'טופל' : 'לא לטיפול'}</span>` : ''}
@@ -1236,6 +1239,17 @@ function viewAppFeedback() {
      <div class="acts">${f.audio_type ? `<button class="btn sm" data-afplay="${f.id}">▶ האזנה</button>` : ''}<button class="btn sm q" data-afshot="${f.id}">צילום מסך</button>
       ${f.status === 'new' ? `<button class="btn sm pri" data-afdone="${f.id}">טופל ✓</button>` : `<button class="btn sm q" data-afreopen="${f.id}">החזרה לחדשים</button>`}</div></div></div>`).join('')
      : `<div class="rows"><div class="mrow"><span class="meta">${AFL.show === 'new' ? 'אין משובים חדשים.' : 'עוד אין משובים.'}</span></div></div>`}`;
+}
+/* everything new, as one text to paste into a chat with Claude (screenshots/audio stay in crm_feedback, by id) */
+function afBundle() {
+  const rows = (AFL.list || []).filter(f => f.status === 'new').slice().reverse();
+  const t = d => new Date(d).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return [`משובים מהסוכנים ב-CRM (${rows.length}) – תעבור עליהם, תסביר מה הבעיה בכל אחד ותציע תיקונים.`,
+    'צילומי מסך והקלטות נמצאים בטבלה crm_feedback לפי ה-id.', '',
+    ...rows.map((f, i) => { const c = f.context || {}; const sh = c.sheet ? ` · חלון: ${c.sheet.title || ''}${c.sheet.data && Object.keys(c.sheet.data).length ? ' ' + JSON.stringify(c.sheet.data) : ''}` : '';
+      return [`${i + 1}. ${ag(f.agent_key)?.name || f.agent_key} · ${t(f.created_at)} · מסך: ${f.page || c.tabName || ''}${sh}`,
+        f.transcript ? `   הקלטה (${f.duration_s || '?'} שנ׳): ${f.transcript}` : f.audio_type ? '   הקלטה בלי תמלול' : '',
+        f.note ? `   כתב: ${f.note}` : '', `   מכשיר: ${c.viewport || ''}${/iPhone|iPad/.test(c.ua || '') ? ' · iPhone' : /Android/.test(c.ua || '') ? ' · Android' : ''}${c.standalone ? ' · אפליקציה מהמסך הראשי' : ''} · id: ${f.id}`].filter(Boolean).join('\n'); })].join('\n');
 }
 async function afFetch(id, col) { const { data, error } = await sb.from('crm_feedback').select(col).eq('id', id).single(); if (error) throw error; return data[col]; }
 
@@ -1739,6 +1753,7 @@ document.addEventListener('click', async e => {
     if (a === 'mclear') { Object.assign(el.dataset.kind === 'props' ? F : MF, clone(FL0)); MF.shown = 60; closeSheet(); render(); }
     if (a === 'pw') pwSheet(false);
     if (a === 'print') await printSheet(undefined, me);
+    if (a === 'afCopy') { const txt = afBundle(); try { await navigator.clipboard.writeText(txt); toast('הועתק ✓ – מדביקים בשיחה עם Claude'); } catch (_) { if (navigator.share) await navigator.share({ text: txt }).catch(() => { }); else prompt('להעתיק:', txt); } }
     if (a === 'prShare') { const fs = []; for (const id of PR.manual.ids) fs.push(await prPdf(id)); const data = { files: fs, title: PR.manual.subject, text: PR.manual.body }; if (navigator.canShare?.(data)) await navigator.share(data).catch(() => { }); else toast('השיתוף לא נתמך כאן – השתמשו ב"הורדה" ו"מייל"'); }
     if (a === 'prDl') { for (const id of PR.manual.ids) { const f = await prPdf(id); const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = f.name; document.body.append(l); l.click(); l.remove(); } }
     if (a === 'prMarkSent') { const now = new Date().toISOString(); const { error } = await sb.from('crm_print_requests').update({ status: 'sent', sent_at: now }).in('id', PR.manual.ids); if (error) throw error; await prLoad(); closeSheet(); render(); toast('סומן כנשלח ✓'); }
