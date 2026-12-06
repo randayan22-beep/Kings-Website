@@ -741,25 +741,37 @@ function viewTeam() {
 const back = (t, l) => `<button class="lnk backl" data-tab="${t}">‹ ${l}</button>`;
 async function invite(key) {
   const a = ag(key); toast('יוצר קישור…');
-  const { data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'invite', key } });
-  if (error || !data?.token_hash) return fail(error || data, 'יצירת הקישור נכשלה');
-  const link = `${location.origin}${location.pathname}#invite=${encodeURIComponent(data.token_hash)}`;
-  const text = `שלום ${a.name.split(' ')[0]}, זה קישור הכניסה האישי שלך למערכת של KINGS – ה-CRM ואפליקציית ההחתמות.\nלוחצים פעם אחת מהטלפון שלך ונכנסים, בלי סיסמה. הטלפון נשאר מחובר.\n(הקישור חד־פעמי ובתוקף כשעה – לא להעביר הלאה)\n${link}`;
+  /* new links (#join=) last 3 days and a newer link does not cancel an older one; older server: one-hour link that a newer one cancels */
+  let link, valid, data, error;
+  ({ data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'link', key } }));
+  if (!error && data?.token) { link = `${location.origin}${location.pathname}#join=${encodeURIComponent(data.token)}`; valid = 'בתוקף ל-3 ימים'; }
+  else {
+    ({ data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'invite', key } }));
+    if (error || !data?.token_hash) return fail(error || data, 'יצירת הקישור נכשלה');
+    link = `${location.origin}${location.pathname}#invite=${encodeURIComponent(data.token_hash)}`; valid = 'בתוקף כשעה';
+  }
+  const old = valid.includes('שעה');
+  const text = `שלום ${a.name.split(' ')[0]}, זה קישור הכניסה האישי שלך למערכת של KINGS – ה-CRM ואפליקציית ההחתמות.\nלוחצים פעם אחת מהטלפון שלך ונכנסים, בלי סיסמה. הטלפון נשאר מחובר.\n(הקישור אישי, ${valid} – לא להעביר הלאה)\n${link}`;
   sheet(`<div class="sh"><h2>קישור הזמנה – ${esc(a.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <div class="crumb"><span>${old ? `<b>שימו לב:</b> הקישור הזה מבטל כל קישור קודם ששלחתם ל${esc(a.name.split(' ')[0])}, ובתוקף שעה. ` : ''}לא לפתוח אותו בטלפון שלכם – הוא מחבר את המכשיר שפותח אותו בתור ${esc(a.name.split(' ')[0])}.</span></div>
    <div class="form"><label class="full">ההודעה<textarea id="msg" style="min-height:150px">${esc(text)}</textarea></label></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${a.phone ? `<a class="btn wa" href="${wa(a.phone, text)}" target="_blank" rel="noopener">${ic('wa')}שליחה ל${esc(a.name.split(' ')[0])}</a>` : '<p class="note">אין מספר טלפון לסוכן – העתיקו ושלחו ידנית.</p>'}<button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
 }
 
 /* ---------- auth screens ---------- */
 let NAMES = [];
-async function loginSheet(msg) {
+const MANAGER_WA = '972527334884'; // Ran – agents ask him for a new login link
+async function loginSheet(msg, linkHelp) {
+  $('#afBtn').style.display = 'none'; /* feedback only after signing in */
   if (!NAMES.length) { const { data, error } = await sb.rpc('crm_login_names'); if (error) { $('#app').innerHTML = '<div class="empty">אין חיבור לשרת. נסו לרענן.</div>'; return; } NAMES = data; }
   const last = localStorage.getItem('kcrm-last') || '';
-  sheet(`<div class="sh"><h2>כניסה ל-KINGS CRM</h2></div><div class="sb">${msg ? `<div class="banner">${esc(msg)}</div>` : ''}
+  const askLink = `https://wa.me/${MANAGER_WA}?text=${encodeURIComponent('היי רן, קישור הכניסה ל-CRM לא עבד לי. אפשר קישור חדש? 🙏')}`;
+  sheet(`<div class="sh"><h2>כניסה ל-KINGS CRM</h2></div><div class="sb">${msg ? `<div class="banner">${esc(msg)}${linkHelp ? `<div style="margin-top:10px"><a class="btn wa" href="${askLink}" target="_blank" rel="noopener">${ic('wa')}בקשת קישור חדש מרן</a></div>` : ''}</div>` : ''}
+   ${linkHelp ? '<p class="note" style="margin:4px 0 10px">מי שכבר קבע סיסמה יכול גם להיכנס כאן:</p>' : ''}
    <form id="lform" class="form"><label class="full">מי את/ה?<select name="key" required><option value="">— בחירת שם —</option>${NAMES.map(n => `<option value="${esc(n.key)}" ${n.key === last ? 'selected' : ''}>${esc(n.full_name)}${n.activated ? '' : ' (עוד לא הופעל)'}</option>`).join('')}</select></label>
    <label class="full">סיסמה<input name="pw" type="password" required autocomplete="current-password" dir="ltr"></label>
    <div class="full"><button class="btn pri" type="submit">כניסה</button></div></form>
-   <p class="note">פעם ראשונה? המנהל שולח לך בוואטסאפ קישור הזמנה. לוחצים עליו וקובעים סיסמה. המכשיר נשאר מחובר עד שמתנתקים.</p>
+   <p class="note">פעם ראשונה? רן שולח לך בוואטסאפ קישור כניסה אישי – לוחצים עליו מהטלפון ונכנסים, בלי סיסמה. המכשיר נשאר מחובר. <a href="${askLink}" target="_blank" rel="noopener">לבקש קישור</a></p>
    ${NAMES.some(n => n.role === 'admin' && !n.activated) ? '<p class="note"><a href="#" data-a="boot">הפעלה ראשונה של חשבון מנהל</a></p>' : ''}</div>`);
 }
 function bootSheet() {
@@ -1646,10 +1658,21 @@ function selbar() {
 
 async function boot() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('invite')) {
+  const linkFail = 'הקישור הזה כבר לא בתוקף (הוא שומש, פג תוקפו, או שנשלח במקומו קישור חדש יותר). אין צורך בסיסמה – בקשו מרן קישור חדש:';
+  if (h.get('join') || h.get('invite')) {
     history.replaceState(null, '', location.pathname);
-    const { error } = await sb.auth.verifyOtp({ token_hash: h.get('invite'), type: 'magiclink' });
-    if (error) return loginSheet('קישור ההזמנה כבר שומש או שפג תוקפו. בקשו מהמנהל קישור חדש.');
+    let token_hash = h.get('invite'), email = null, name = '';
+    if (h.get('join')) {
+      const { data, error } = await sb.functions.invoke('crm-admin', { body: { action: 'redeem', token: h.get('join') } });
+      if (error || !data?.token_hash) return loginSheet(linkFail, true);
+      ({ token_hash, email, name } = data);
+    }
+    const { data: { session: cur } } = await sb.auth.getSession();
+    if (cur && email && cur.user.email !== email && !confirm(`המכשיר הזה מחובר כבר כמשתמש אחר. הקישור שייך ל${name}.\nלהתנתק ולהיכנס בתור ${name}?`)) { /* keep the current user */ }
+    else {
+      const { error } = await sb.auth.verifyOtp({ token_hash, type: 'magiclink' });
+      if (error) { const { data: { session: still } } = await sb.auth.getSession(); if (!still) return loginSheet(linkFail, true); toast('הקישור כבר לא בתוקף – נשארת מחובר/ת כרגיל'); }
+    }
   }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return loginSheet();
@@ -1661,7 +1684,7 @@ async function boot() {
   me = meRow.id; localStorage.setItem('kcrm-last', me);
   $('#app').innerHTML = '<div class="empty">טוען…</div>';
   try { await loadAll(); } catch (e) { return fail(e, 'טעינת הנתונים נכשלה'); }
-  closeSheet(); render();
+  $('#afBtn').style.display = ''; closeSheet(); render();
 }
 
 /* ---------- events ---------- */
