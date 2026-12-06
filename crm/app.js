@@ -1266,23 +1266,24 @@ function afBundle() {
 async function afFetch(id, col) { const { data, error } = await sb.from('crm_feedback').select(col).eq('id', id).single(); if (error) throw error; return data[col]; }
 
 /* ---------- agents update their own details (email, phone, license, ID, photo) in the CRM ----------
-   Saved in crm_profile_updates. Management reviews them under הצוות and passes them to Claude in one tap
-   (Claude updates the site, the CRM and the signing app, and prepares the photo for the team page). */
+   The details are saved at once (crm_update_my_details: CRM + signing app; the site reads email/phone/English name live)
+   and management sees them under הצוות with an undo. A photo (and a free note) waits in crm_profile_updates for management,
+   who passes it to Claude in one tap to be prepared for the team page. */
 let PU = null;
 const PU_F = [['email', 'מייל', 'email', 'ltr'], ['phone', 'טלפון נייד', 'tel', 'ltr'], ['license', 'מספר רישיון תיווך', 'text', 'ltr'], ['id_number', 'מספר ת״ז (להסכמי התיווך)', 'text', 'ltr'], ['name_en', 'השם באנגלית (לאתר ולשלטים)', 'text', 'ltr']];
-async function puLoad() { const { data, error } = await sb.from('crm_profile_updates').select('id,created_at,agent_key,fields,note,status,has_photo').order('created_at', { ascending: false }).limit(200); PU = error ? [] : data; }
+async function puLoad() { const { data, error } = await sb.from('crm_profile_updates').select('id,created_at,agent_key,fields,note,status,has_photo,seen_at').order('created_at', { ascending: false }).limit(200); PU = error ? [] : data; }
 function puSheet() {
   const a = ag(me) || {}; const g = gapsOf(a, true).map(x => x.k);
   const want = new Set([...(g.includes('email') || g.includes('site') ? ['email'] : []), ...(g.includes('phone') ? ['phone'] : []), ...(g.includes('license') || g.includes('sign') ? ['license'] : []), ...(g.includes('id') || g.includes('sign') ? ['id_number'] : [])]);
   const photo = g.includes('photo') || g.includes('site');
   sheet(`<div class="sh"><h2>עדכון הפרטים שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <p class="note" style="margin-top:0">ממלאים רק מה שצריך לעדכן. הפרטים מגיעים לרן, והוא מעדכן אותם באתר, ב-CRM ובאפליקציית ההחתמות.</p>
-   <form id="puform" class="form">${PU_F.map(([k, l, type, dir]) => `<label class="full">${l}${want.has(k) ? ' <span class="late">חסר</span>' : ''}<input name="${k}" type="${type}" dir="${dir}" ${type === 'tel' ? 'inputmode="tel"' : k === 'license' || k === 'id_number' ? 'inputmode="numeric"' : ''} autocomplete="off"></label>`).join('')}
+   <p class="note" style="margin-top:0">ממלאים רק מה שצריך לעדכן. הפרטים נשמרים מיד – באתר, ב-CRM ובאפליקציית ההחתמות. תמונה עוברת קודם לרן, לסידור לפני שהיא עולה לאתר.</p>
+   <form id="puform" class="form">${PU_F.map(([k, l, type, dir]) => `<label class="full">${l}${want.has(k) ? ' <span class="late">חסר</span>' : ''}<input name="${k}" type="${type}" dir="${dir}" placeholder="${esc(({ email: a.email, phone: a.phone, license: a.license, name_en: a.nameEn })[k] || '')}" ${type === 'tel' ? 'inputmode="tel"' : k === 'license' || k === 'id_number' ? 'inputmode="numeric"' : ''} autocomplete="off"></label>`).join('')}
     <div class="full">תמונה לעמוד הצוות באתר${photo ? ' <span class="late">חסר</span>' : ''}<label class="btn" style="display:flex;justify-content:center;margin-top:6px">📷 בחירת תמונה<input name="photo" type="file" accept="image/*" style="display:none"></label></div>
     <div class="full meta" style="margin-top:-4px">עדיף פורטרט בגובה העיניים, באור יום, על רקע נקי. את התמונה מסדרים ומייפים לפני שהיא עולה.</div>
     <div id="puprev" class="full"></div>
     <label class="full">הערה (לא חובה)<input name="note" placeholder="משהו נוסף שצריך לתקן"></label>
-    <div class="full"><button class="btn pri" type="submit">שליחה לרן</button></div></form></div>`);
+    <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
 }
 async function puResize(file) {
   const url = URL.createObjectURL(file); const img = new Image(); img.src = url; await img.decode();
@@ -1295,28 +1296,40 @@ async function puSubmit(f) {
   for (const [k] of PU_F) if ((d[k] || '').trim()) fields[k] = d[k].trim();
   if (fields.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email)) return toast('המייל לא נראה תקין');
   const file = f.elements.photo.files[0]; const photo = file ? await puResize(file) : null;
-  if (!Object.keys(fields).length && !photo && !(d.note || '').trim()) return toast('לא מולא שום דבר');
-  const { error } = await sb.from('crm_profile_updates').insert({ agent_key: me, fields, photo, note: (d.note || '').trim() || null });
-  if (error) throw error;
-  closeSheet(); toast('נשלח לרן ✓ – תודה!'); if (isAdmin()) { await puLoad(); render(); }
+  const note = (d.note || '').trim() || null;
+  if (!Object.keys(fields).length && !photo && !note) return toast('לא מולא שום דבר');
+  if (Object.keys(fields).length) {
+    const { error } = await sb.rpc('crm_update_my_details', { p_fields: fields });
+    if (error) return toast(/[א-ת]/.test(error.message) ? error.message : 'השמירה נכשלה: ' + error.message);
+    const a = ag(me); if (a) { if (fields.email) a.email = fields.email.toLowerCase(); if (fields.license) a.license = fields.license.replace(/\D/g, ''); if (fields.name_en) a.nameEn = fields.name_en; if (fields.phone) a.phone = '+972' + fields.phone.replace(/\D/g, '').replace(/^972/, '').replace(/^0+/, ''); }
+  }
+  if (photo || note) { const { error } = await sb.from('crm_profile_updates').insert({ agent_key: me, fields: {}, photo, note }); if (error) throw error; }
+  closeSheet(); toast(photo ? 'נשמר ✓ – התמונה עברה לרן' : 'נשמר ✓');
+  await loadToday().catch(() => { }); if (isAdmin()) await puLoad(); render();
 }
 function puBundle() {
   const rows = (PU || []).filter(u => u.status === 'new').slice().reverse();
   const lbl = Object.fromEntries(PU_F.map(([k, l]) => [k, l]));
-  return [`עדכוני פרטים מהסוכנים (${rows.length}) – תעדכן אותם באתר (data/agents.json – עמוד הצוות), ב-CRM ובאפליקציית ההחתמות. תמונות: לסדר ולייפות לפורטרט לעמוד הצוות.`,
+  return [`תמונות והערות מהסוכנים (${rows.length}) – תמונות: לסדר ולייפות לפורטרט ולהעלות לעמוד הצוות באתר (data/agents.json). הערות: לטפל לפי מה שכתוב.`,
     'התמונות נמצאות בטבלה crm_profile_updates (עמודת photo) לפי ה-id.', '',
     ...rows.map((u, i) => [`${i + 1}. ${ag(u.agent_key)?.name || u.agent_key} (${u.agent_key}) · ${dmy(u.created_at)} · id: ${u.id}`,
       ...Object.entries(u.fields || {}).map(([k, v]) => `   ${lbl[k] || k}: ${v}`), u.has_photo ? '   + תמונה לעמוד הצוות' : '', u.note ? `   הערה: ${u.note}` : ''].filter(Boolean).join('\n'))].join('\n');
 }
 function puSection() {
   if (!PU) { puLoad().then(() => tab === 'team' && render()); return ''; }
-  const rows = PU.filter(u => u.status === 'new'); if (!rows.length) return '';
   const lbl = Object.fromEntries(PU_F.map(([k, l]) => [k, l]));
-  return `<section class="sec"><h3>עדכוני פרטים מהסוכנים <i>${rows.length}</i><button class="btn sm pri" style="margin-inline-start:auto" data-a="puCopy">העתקה ל-Claude</button></h3>
-   <p class="note" style="margin:-4px 0 8px">מה שהסוכנים שלחו מ"עדכון הפרטים שלי". "העתקה ל-Claude" – ומדביקים בשיחה, או פשוט כותבים לו "תעדכן את הפרטים מהסוכנים".</p>
+  const seen = PU.filter(u => u.status === 'applied' && !u.seen_at && Object.keys(u.fields || {}).length);
+  const rows = PU.filter(u => u.status === 'new');
+  const fl = u => Object.entries(u.fields || {}).map(([k, v]) => `${esc(lbl[k] || k)}: <span dir="ltr">${esc(v)}</span>`).join(' · ');
+  return (seen.length ? `<section class="sec"><h3>פרטים שהסוכנים עדכנו <i>${seen.length}</i>${seen.length > 1 ? '<button class="btn sm" style="margin-inline-start:auto" data-puseen="all">ראיתי הכול</button>' : ''}</h3>
+   <p class="note" style="margin:-4px 0 8px">כבר נשמר באתר, ב-CRM ובאפליקציית ההחתמות. "ביטול" מחזיר את מה שהיה לפני.</p>
+   <div class="rows">${seen.map(u => `<div class="mrow">${av(u.agent_key)}<div class="grow"><b>${esc(ag(u.agent_key)?.name || u.agent_key)}</b> <span class="meta">· ${esc(dmy(u.created_at))}</span><div class="meta">${fl(u)}</div></div>
+     <button class="btn sm q" data-puundo="${u.id}">ביטול</button><button class="btn sm" data-puseen="${u.id}">ראיתי ✓</button></div>`).join('')}</div></section>` : '')
+  + (rows.length ? `<section class="sec"><h3>תמונות והערות מהסוכנים <i>${rows.length}</i><button class="btn sm pri" style="margin-inline-start:auto" data-a="puCopy">העתקה ל-Claude</button></h3>
+   <p class="note" style="margin:-4px 0 8px">תמונות לעמוד הצוות עוברות דרכך. "העתקה ל-Claude" ומדביקים בשיחה, או פשוט כותבים לו "תעדכן את התמונות מהסוכנים".</p>
    <div class="rows">${rows.map(u => `<div class="mrow">${av(u.agent_key)}<div class="grow"><b>${esc(ag(u.agent_key)?.name || u.agent_key)}</b> <span class="meta">· ${esc(dmy(u.created_at))}</span>
-     <div class="meta">${Object.entries(u.fields || {}).map(([k, v]) => `${esc(lbl[k] || k)}: <span dir="ltr">${esc(v)}</span>`).join(' · ')}${u.has_photo ? ' · 📷 תמונה' : ''}${u.note ? ' · ' + esc(u.note) : ''}</div><div id="pux-${u.id}"></div></div>
-     ${u.has_photo ? `<button class="btn sm q" data-puphoto="${u.id}">תמונה</button>` : ''}<button class="btn sm" data-pudone="${u.id}">עודכן ✓</button></div>`).join('')}</div></section>`;
+     <div class="meta">${[fl(u), u.has_photo ? '📷 תמונה' : '', u.note ? esc(u.note) : ''].filter(Boolean).join(' · ')}</div><div id="pux-${u.id}"></div></div>
+     ${u.has_photo ? `<button class="btn sm q" data-puphoto="${u.id}">תמונה</button>` : ''}<button class="btn sm" data-pudone="${u.id}">עודכן ✓</button></div>`).join('')}</div></section>` : '');
 }
 
 /* ---------- "היום": daily work for each agent ---------- */
@@ -1411,7 +1424,7 @@ function signNotIn(k) {
 /* ---------- what each agent still owes the office ---------- */
 let GAPS = new Map(), WEB = null;
 const digits9 = x => String(x || '').replace(/\D/g, '').slice(-9);
-const webOf = a => WEB && WEB.find(w => w.name_he === a.name || (a.phone && digits9(w.phone) === digits9(a.phone)));
+const webOf = a => WEB && WEB.find(w => w.crm === a.id || w.name_he === a.name || (a.phone && digits9(w.phone) === digits9(a.phone)));
 // k: id · l: label for management · ask: what the agent is asked to send · self: what the agent can do alone · mgmt: only management can act
 function gapsOf(a, withSkipped) {
   const g = GAPS.get(a.id); const w = webOf(a); const out = [];
@@ -1423,7 +1436,7 @@ function gapsOf(a, withSkipped) {
   if (g && g.in_sign && !g.has_sig) out.push({ k: 'sig', l: 'אין חתימה שמורה בהחתמות', self: 'לשמור חתימה באפליקציית ההחתמות: "החתימה שלי" במסך הראשי', link: 'https://sign.kings-jerusalem.com/' });
   if (WEB && !w) out.push({ k: 'site', l: 'לא מופיע בעמוד הצוות באתר', ask: 'תמונה שלך לעמוד הצוות באתר (פורטרט, רקע נקי) וכתובת מייל', w: 'תמונה לאתר (מצורפת) ומייל' });
   if (w && !w.photo) out.push({ k: 'photo', l: 'חסרה תמונה באתר', ask: 'תמונה שלך לעמוד הצוות באתר (פורטרט, רקע נקי)', w: 'תמונה לאתר (מצורפת)' });
-  if (w && !w.email) out.push({ k: 'email', l: 'חסר מייל באתר', ask: 'כתובת המייל שלך', w: 'המייל שלי' });
+  if (w && !w.email && !a.email) out.push({ k: 'email', l: 'חסר מייל באתר', ask: 'כתובת המייל שלך', w: 'המייל שלי' });
   return withSkipped ? out : out.filter(x => !(a.gapsSkip || []).includes(x.k));
 }
 const gapAdmin = () => A.find(a => a.id === 'ran' && a.phone) || A.find(a => a.admin && a.phone);
@@ -1509,7 +1522,7 @@ function viewToday() {
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
   <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
   ${prStrip()}
-  ${isAdmin() && !TV.as && PU?.some(u => u.status === 'new') ? `<button class="strip" data-tab="team"><span><b>עדכוני פרטים:</b> ${(n => n === 1 ? 'סוכן אחד שלח' : n + ' עדכונים')(PU.filter(u => u.status === 'new').length)} – לבדיקה ולהעברה ל-Claude</span><span>›</span></button>` : ''}
+  ${isAdmin() && !TV.as ? (n => n ? `<button class="strip" data-tab="team"><span><b>עדכוני פרטים:</b> ${n === 1 ? 'עדכון אחד חדש' : n + ' עדכונים חדשים'} מהסוכנים</span><span>›</span></button>` : '')((PU || []).filter(u => u.status === 'new' || (u.status === 'applied' && !u.seen_at && Object.keys(u.fields || {}).length)).length) : ''}
   ${isAdmin() && !TV.as && AFL.list?.some(f => f.status === 'new') ? `<button class="strip" data-tab="appfb"><span><b>משובים:</b> ${(n => n === 1 ? 'משוב חדש אחד' : n + ' משובים חדשים')(AFL.list.filter(f => f.status === 'new').length)} מהסוכנים</span><span>›</span></button>` : ''}
   ${portStrip()}
   ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
@@ -1733,7 +1746,7 @@ async function boot() {
   if (!session) return loginSheet();
   const { data: prof, error } = await sb.from('crm_profiles').select('*').order('full_name');
   if (error) return loginSheet('שגיאה בטעינה: ' + error.message);
-  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id, gapsSkip: p.gaps_skip || [] }));
+  A = prof.filter(p => p.active).map(p => ({ id: p.key, name: p.full_name, nameEn: p.name_en, signNames: p.sign_names || [], phone: p.phone, email: p.email || '', license: p.license || '', admin: p.role === 'admin', activated: !!p.auth_user_id, uid: p.auth_user_id, gapsSkip: p.gaps_skip || [] }));
   meRow = A.find(a => a.uid === session.user.id);
   if (!meRow) { await sb.auth.signOut(); return loginSheet('החשבון לא מקושר לסוכן פעיל. פנו למנהל.'); }
   me = meRow.id; localStorage.setItem('kcrm-last', me);
@@ -1788,6 +1801,8 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
     if ((t = q('[data-prkind]'))) { const f = $('#prform'); await printSheet(t.dataset.prkind, f?.elements.for?.value || PR.for || me); return; }
     if ((t = q('[data-puphoto]'))) { const id = t.dataset.puphoto; t.disabled = true; const { data, error } = await sb.from('crm_profile_updates').select('photo').eq('id', id).single(); if (error) throw error; $('#pux-' + id).innerHTML = `<img src="${data.photo}" alt="" style="max-width:220px;border-radius:10px;margin-top:8px">`; t.remove(); return; }
+    if ((t = q('[data-puundo]'))) { const id = t.dataset.puundo; const u = PU.find(x => x.id === id); if (!confirm(`לבטל את העדכון של ${ag(u?.agent_key)?.name || ''} ולהחזיר את הפרטים הקודמים?`)) return; const { error } = await sb.rpc('crm_undo_profile_update', { p_id: id }); if (error) throw error; await loadAll(); await puLoad(); render(); toast('בוטל – הפרטים הקודמים חזרו'); return; }
+    if ((t = q('[data-puseen]'))) { const id = t.dataset.puseen; const ids = id === 'all' ? PU.filter(u => u.status === 'applied' && !u.seen_at).map(u => u.id) : [id]; const now = new Date().toISOString(); const { error } = await sb.from('crm_profile_updates').update({ seen_at: now }).in('id', ids); if (error) throw error; PU.forEach(u => ids.includes(u.id) && (u.seen_at = now)); render(); return; }
     if ((t = q('[data-pudone]'))) { const id = t.dataset.pudone; const { error } = await sb.from('crm_profile_updates').update({ status: 'applied', applied_at: new Date().toISOString() }).eq('id', id); if (error) throw error; const u = PU.find(x => x.id === id); if (u) u.status = 'applied'; render(); toast('סומן כעודכן'); return; }
     if ((t = q('[data-afshow]'))) { AFL.show = t.dataset.afshow; render(); return; }
     if ((t = q('[data-afplay]'))) { const id = t.dataset.afplay; t.disabled = true; const a = await afFetch(id, 'audio'); t.disabled = false; const box = $('#afx-' + id); box.innerHTML = `<audio controls autoplay src="${a}" style="width:100%;margin-top:8px"></audio>`; return; }
