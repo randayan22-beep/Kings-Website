@@ -79,7 +79,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
-  await Promise.all([loadToday(), prLoad(), portLoad(), isAdmin() ? afLoad() : null]);
+  await Promise.all([loadToday(), prLoad(), portLoad(), isAdmin() ? afLoad() : null, isAdmin() ? puLoad() : null]);
   loadedAt = Date.now();
   signThumbs();
 }
@@ -732,8 +732,8 @@ async function decideInbox(id, decision, propId) {
 
 /* ---------- team (admins) ---------- */
 function viewTeam() {
-  return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${gapsSection()}${teamTable()}
-  <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור הזמנה חד־פעמי בוואטסאפ (בתוקף כשעה). הסוכן קובע סיסמה ונכנס עם שם וסיסמה. שכח סיסמה – קישור חדש.</p>
+  return `${back('today', 'היום')}<h2 class="vt">הצוות</h2>${puSection()}${gapsSection()}${teamTable()}
+  <section class="sec"><h3>כניסה לסוכנים</h3><p class="note" style="margin:-4px 0 8px">קישור כניסה אישי בוואטסאפ: הסוכן לוחץ מהטלפון ונכנס, בלי סיסמה. קישור חדש מבטל את הקודם – שולחים אחד בכל פעם.</p>
   <p class="note" style="margin:0 0 8px">קישור כניסה בוואטסאפ מחבר את הסוכן ל-CRM ולאפליקציית ההחתמות, בלי סיסמה.</p>
   <div class="rows">${A.map(a => `<div class="mrow">${av(a.id)}<div class="grow"><b>${esc(a.name)}</b> ${a.admin ? '<span class="b b-ex">מנהל</span>' : ''}<div class="meta">${a.activated ? 'חשבון פעיל' : 'עוד לא הופעל'}</div></div>
    ${a.id !== me ? `<button class="btn sm ${a.activated ? 'q' : 'wa'}" data-invite="${esc(a.id)}">${ic('wa')}${a.activated ? 'קישור כניסה' : 'הזמנה'}</button>` : '<span class="meta">זה את/ה</span>'}</div>`).join('')}</div></section>`;
@@ -789,7 +789,7 @@ function pwSheet(first) {
 function meSheet() {
   const a = ag(me);
   sheet(`<div class="sh"><h2>${esc(a?.name || '')}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="appfb">משובים מהסוכנים</button>` : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin() ? '<button class="btn dark" data-a="team">הצוות</button>' : ''}${isAdmin() ? `<button class="btn" data-tab="appfb">משובים מהסוכנים</button>` : ''}${isAdmin() ? `<button class="btn" data-tab="print">אישורי הדפסה${PRN.some(r => r.status === 'pending') ? ` <i class="cnt">${PRN.filter(r => r.status === 'pending').length}</i>` : ''}</button>` : ''}<button class="btn" data-a="puOpen">עדכון הפרטים שלי</button><button class="btn" data-a="pw">סיסמה (לא חובה)</button><button class="btn" data-a="reload">רענון נתונים</button><button class="btn" data-a="logout">התנתקות</button></div>
    <p class="note" style="margin-top:22px;text-align:center"><button class="lnk" data-a="print" style="color:var(--mute);font-size:13px">הזמנת שמשוניות / כרטיסי ביקור</button></p></div>`);
 }
 
@@ -1265,6 +1265,60 @@ function afBundle() {
 }
 async function afFetch(id, col) { const { data, error } = await sb.from('crm_feedback').select(col).eq('id', id).single(); if (error) throw error; return data[col]; }
 
+/* ---------- agents update their own details (email, phone, license, ID, photo) in the CRM ----------
+   Saved in crm_profile_updates. Management reviews them under הצוות and passes them to Claude in one tap
+   (Claude updates the site, the CRM and the signing app, and prepares the photo for the team page). */
+let PU = null;
+const PU_F = [['email', 'מייל', 'email', 'ltr'], ['phone', 'טלפון נייד', 'tel', 'ltr'], ['license', 'מספר רישיון תיווך', 'text', 'ltr'], ['id_number', 'מספר ת״ז (להסכמי התיווך)', 'text', 'ltr'], ['name_en', 'השם באנגלית (לאתר ולשלטים)', 'text', 'ltr']];
+async function puLoad() { const { data, error } = await sb.from('crm_profile_updates').select('id,created_at,agent_key,fields,note,status,has_photo').order('created_at', { ascending: false }).limit(200); PU = error ? [] : data; }
+function puSheet() {
+  const a = ag(me) || {}; const g = gapsOf(a, true).map(x => x.k);
+  const want = new Set([...(g.includes('email') || g.includes('site') ? ['email'] : []), ...(g.includes('phone') ? ['phone'] : []), ...(g.includes('license') || g.includes('sign') ? ['license'] : []), ...(g.includes('id') || g.includes('sign') ? ['id_number'] : [])]);
+  const photo = g.includes('photo') || g.includes('site');
+  sheet(`<div class="sh"><h2>עדכון הפרטים שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
+   <p class="note" style="margin-top:0">ממלאים רק מה שצריך לעדכן. הפרטים מגיעים לרן, והוא מעדכן אותם באתר, ב-CRM ובאפליקציית ההחתמות.</p>
+   <form id="puform" class="form">${PU_F.map(([k, l, type, dir]) => `<label class="full">${l}${want.has(k) ? ' <span class="late">חסר</span>' : ''}<input name="${k}" type="${type}" dir="${dir}" ${type === 'tel' ? 'inputmode="tel"' : k === 'license' || k === 'id_number' ? 'inputmode="numeric"' : ''} autocomplete="off"></label>`).join('')}
+    <div class="full">תמונה לעמוד הצוות באתר${photo ? ' <span class="late">חסר</span>' : ''}<label class="btn" style="display:flex;justify-content:center;margin-top:6px">📷 בחירת תמונה<input name="photo" type="file" accept="image/*" style="display:none"></label></div>
+    <div class="full meta" style="margin-top:-4px">עדיף פורטרט בגובה העיניים, באור יום, על רקע נקי. את התמונה מסדרים ומייפים לפני שהיא עולה.</div>
+    <div id="puprev" class="full"></div>
+    <label class="full">הערה (לא חובה)<input name="note" placeholder="משהו נוסף שצריך לתקן"></label>
+    <div class="full"><button class="btn pri" type="submit">שליחה לרן</button></div></form></div>`);
+}
+async function puResize(file) {
+  const url = URL.createObjectURL(file); const img = new Image(); img.src = url; await img.decode();
+  const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+  return c.toDataURL('image/jpeg', 0.86);
+}
+async function puSubmit(f) {
+  const d = Object.fromEntries(new FormData(f)); const fields = {};
+  for (const [k] of PU_F) if ((d[k] || '').trim()) fields[k] = d[k].trim();
+  if (fields.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email)) return toast('המייל לא נראה תקין');
+  const file = f.elements.photo.files[0]; const photo = file ? await puResize(file) : null;
+  if (!Object.keys(fields).length && !photo && !(d.note || '').trim()) return toast('לא מולא שום דבר');
+  const { error } = await sb.from('crm_profile_updates').insert({ agent_key: me, fields, photo, note: (d.note || '').trim() || null });
+  if (error) throw error;
+  closeSheet(); toast('נשלח לרן ✓ – תודה!'); if (isAdmin()) { await puLoad(); render(); }
+}
+function puBundle() {
+  const rows = (PU || []).filter(u => u.status === 'new').slice().reverse();
+  const lbl = Object.fromEntries(PU_F.map(([k, l]) => [k, l]));
+  return [`עדכוני פרטים מהסוכנים (${rows.length}) – תעדכן אותם באתר (data/agents.json – עמוד הצוות), ב-CRM ובאפליקציית ההחתמות. תמונות: לסדר ולייפות לפורטרט לעמוד הצוות.`,
+    'התמונות נמצאות בטבלה crm_profile_updates (עמודת photo) לפי ה-id.', '',
+    ...rows.map((u, i) => [`${i + 1}. ${ag(u.agent_key)?.name || u.agent_key} (${u.agent_key}) · ${dmy(u.created_at)} · id: ${u.id}`,
+      ...Object.entries(u.fields || {}).map(([k, v]) => `   ${lbl[k] || k}: ${v}`), u.has_photo ? '   + תמונה לעמוד הצוות' : '', u.note ? `   הערה: ${u.note}` : ''].filter(Boolean).join('\n'))].join('\n');
+}
+function puSection() {
+  if (!PU) { puLoad().then(() => tab === 'team' && render()); return ''; }
+  const rows = PU.filter(u => u.status === 'new'); if (!rows.length) return '';
+  const lbl = Object.fromEntries(PU_F.map(([k, l]) => [k, l]));
+  return `<section class="sec"><h3>עדכוני פרטים מהסוכנים <i>${rows.length}</i><button class="btn sm pri" style="margin-inline-start:auto" data-a="puCopy">העתקה ל-Claude</button></h3>
+   <p class="note" style="margin:-4px 0 8px">מה שהסוכנים שלחו מ"עדכון הפרטים שלי". "העתקה ל-Claude" – ומדביקים בשיחה, או פשוט כותבים לו "תעדכן את הפרטים מהסוכנים".</p>
+   <div class="rows">${rows.map(u => `<div class="mrow">${av(u.agent_key)}<div class="grow"><b>${esc(ag(u.agent_key)?.name || u.agent_key)}</b> <span class="meta">· ${esc(dmy(u.created_at))}</span>
+     <div class="meta">${Object.entries(u.fields || {}).map(([k, v]) => `${esc(lbl[k] || k)}: <span dir="ltr">${esc(v)}</span>`).join(' · ')}${u.has_photo ? ' · 📷 תמונה' : ''}${u.note ? ' · ' + esc(u.note) : ''}</div><div id="pux-${u.id}"></div></div>
+     ${u.has_photo ? `<button class="btn sm q" data-puphoto="${u.id}">תמונה</button>` : ''}<button class="btn sm" data-pudone="${u.id}">עודכן ✓</button></div>`).join('')}</div></section>`;
+}
+
 /* ---------- "היום": daily work for each agent ---------- */
 // Follow-up plans: a sequence of tasks that starts when a client is added, after a viewing, or to revive a quiet client.
 const PLANS = {
@@ -1391,7 +1445,7 @@ function myNeeds(k) {
   const boss = gapAdmin(); const asks = g.filter(x => x.ask);
   const text = `היי ${firstName(boss?.name)}, אלה הפרטים שחסרו לי במערכת:\n${asks.map(x => '• ' + x.w + ': ').join('\n')}\n${firstName(a.name)}`;
   return `<section class="sec"><h3>נדרש ממך <i>${g.length}</i></h3><div class="rows">${g.map(x => `<div class="mrow"><div class="grow"><b>${esc(x.l)}</b><div class="meta">${esc(x.ask ? 'לשלוח: ' + x.ask : x.self)}</div></div>${x.link ? `<a class="btn sm" href="${x.link}" target="_blank" rel="noopener">לאפליקציה</a>` : ''}</div>`).join('')}
-   ${asks.length && boss && k === me ? `<div class="mrow"><div class="grow meta">את ${asks.some(x => /תמונה/.test(x.w)) ? 'הפרטים והתמונה' : 'הפרטים'} שולחים ל${esc(firstName(boss.name))}, והוא מעדכן אותם במערכת.</div><a class="btn sm wa" href="${wa(boss.phone, text)}" target="_blank" rel="noopener">${ic('wa')}שליחה ל${esc(firstName(boss.name))}</a></div>` : ''}</div></section>`;
+   ${asks.length && k === me ? `<div class="mrow"><div class="grow meta">ממלאים כאן את ${asks.some(x => /תמונה/.test(x.w)) ? 'הפרטים ומעלים תמונה' : 'הפרטים'}, וזה מגיע ל${esc(firstName(boss?.name || 'רן'))}.</div><button class="btn sm pri" data-a="puOpen">עדכון הפרטים</button></div>` : ''}</div></section>`;
 }
 
 function taskRow(t) {
@@ -1455,6 +1509,7 @@ function viewToday() {
   return `${TV.as ? `<div class="crumb"><span>מציג את היום של <b>${esc(who?.name || '')}</b></span><button class="lnk" data-tvas="">חזרה אליי</button></div>` : ''}
   <div class="hello"><h2>${k === me ? `${hi}, ${esc(firstName(who?.name))}` : `היום של ${esc(who?.name || '')}`}</h2><p>${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}${doneToday ? ` · ${doneToday} בוצעו היום ✓` : ''}</p></div>
   ${prStrip()}
+  ${isAdmin() && !TV.as && PU?.some(u => u.status === 'new') ? `<button class="strip" data-tab="team"><span><b>עדכוני פרטים:</b> ${(n => n === 1 ? 'סוכן אחד שלח' : n + ' עדכונים')(PU.filter(u => u.status === 'new').length)} – לבדיקה ולהעברה ל-Claude</span><span>›</span></button>` : ''}
   ${isAdmin() && !TV.as && AFL.list?.some(f => f.status === 'new') ? `<button class="strip" data-tab="appfb"><span><b>משובים:</b> ${(n => n === 1 ? 'משוב חדש אחד' : n + ' משובים חדשים')(AFL.list.filter(f => f.status === 'new').length)} מהסוכנים</span><span>›</span></button>` : ''}
   ${portStrip()}
   ${k === me ? PRN.filter(r => r.agent_key === me && ['sent', 'rejected'].includes(r.status) && daysSince(r.decided_at) <= 3).map(r => `<button class="strip" data-a="print"><span>${r.status === 'sent' ? '✓ ' : ''}${esc(prDesc(r))} – <b>${r.status === 'sent' ? 'אושר ונשלח לדפוס' : 'לא אושר'}</b>${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</span><span>›</span></button>`).join('') : ''}
@@ -1732,6 +1787,8 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-stopplan]'))) { const cid = t.dataset.stopplan; await closeTasks(TASKS.filter(x => x.client_id === cid && x.status === 'open').map(x => x.id), 'skipped'); clientDetail(cid); render(); toast('התוכנית נעצרה'); return; }
     if ((t = q('[data-plan]'))) { await startPlan(t.dataset.pc, t.dataset.plan); clientDetail(t.dataset.pc); render(); toast('התוכנית הופעלה – המשימות בלשונית "היום"'); return; }
     if ((t = q('[data-prkind]'))) { const f = $('#prform'); await printSheet(t.dataset.prkind, f?.elements.for?.value || PR.for || me); return; }
+    if ((t = q('[data-puphoto]'))) { const id = t.dataset.puphoto; t.disabled = true; const { data, error } = await sb.from('crm_profile_updates').select('photo').eq('id', id).single(); if (error) throw error; $('#pux-' + id).innerHTML = `<img src="${data.photo}" alt="" style="max-width:220px;border-radius:10px;margin-top:8px">`; t.remove(); return; }
+    if ((t = q('[data-pudone]'))) { const id = t.dataset.pudone; const { error } = await sb.from('crm_profile_updates').update({ status: 'applied', applied_at: new Date().toISOString() }).eq('id', id); if (error) throw error; const u = PU.find(x => x.id === id); if (u) u.status = 'applied'; render(); toast('סומן כעודכן'); return; }
     if ((t = q('[data-afshow]'))) { AFL.show = t.dataset.afshow; render(); return; }
     if ((t = q('[data-afplay]'))) { const id = t.dataset.afplay; t.disabled = true; const a = await afFetch(id, 'audio'); t.disabled = false; const box = $('#afx-' + id); box.innerHTML = `<audio controls autoplay src="${a}" style="width:100%;margin-top:8px"></audio>`; return; }
     if ((t = q('[data-afshot]'))) { const id = t.dataset.afshot; t.disabled = true; const sh = await afFetch(id, 'shot'); t.disabled = false; const box = $('#afx-' + id); if (!sh) { toast('אין צילום מסך למשוב הזה'); return; } box.insertAdjacentHTML('beforeend', `<img class="shot" src="${sh}" alt="צילום המסך">`); t.remove(); return; }
@@ -1776,6 +1833,8 @@ document.addEventListener('click', async e => {
     if (a === 'mclear') { Object.assign(el.dataset.kind === 'props' ? F : MF, clone(FL0)); MF.shown = 60; closeSheet(); render(); }
     if (a === 'pw') pwSheet(false);
     if (a === 'print') await printSheet(undefined, me);
+    if (a === 'puOpen') puSheet();
+    if (a === 'puCopy') { const txt = puBundle(); try { await navigator.clipboard.writeText(txt); toast('הועתק ✓ – מדביקים בשיחה עם Claude'); } catch (_) { if (navigator.share) await navigator.share({ text: txt }).catch(() => { }); else prompt('להעתיק:', txt); } }
     if (a === 'afCopy') { const txt = afBundle(); try { await navigator.clipboard.writeText(txt); toast('הועתק ✓ – מדביקים בשיחה עם Claude'); } catch (_) { if (navigator.share) await navigator.share({ text: txt }).catch(() => { }); else prompt('להעתיק:', txt); } }
     if (a === 'prShare') { const fs = []; for (const id of PR.manual.ids) fs.push(await prPdf(id)); const data = { files: fs, title: PR.manual.subject, text: PR.manual.body }; if (navigator.canShare?.(data)) await navigator.share(data).catch(() => { }); else toast('השיתוף לא נתמך כאן – השתמשו ב"הורדה" ו"מייל"'); }
     if (a === 'prDl') { for (const id of PR.manual.ids) { const f = await prPdf(id); const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = f.name; document.body.append(l); l.click(); l.remove(); } }
@@ -1791,6 +1850,7 @@ document.addEventListener('click', async e => {
   } catch (err) { fail(err); }
 });
 document.addEventListener('change', async e => {
+  if (e.target.name === 'photo' && e.target.closest('#puform')) { const f = e.target.files[0]; $('#puprev').innerHTML = f ? `<img src="${URL.createObjectURL(f)}" alt="" style="max-width:160px;max-height:200px;border-radius:12px;display:block">` : ''; return; }
   const t = e.target, s = $('#sheet');
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
@@ -1819,6 +1879,7 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, s = $('#sheet'); const btn = f.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
+    if (f.id === 'puform') { await puSubmit(f); return; }
     if (f.id === 'prform') {
       const v = prVals(f); const d = v.details;
       if (PRN.some(r => r.agent_key === v.agent_key && r.kind === v.kind && r.status === 'pending')) return toast('כבר יש בקשה שממתינה');
