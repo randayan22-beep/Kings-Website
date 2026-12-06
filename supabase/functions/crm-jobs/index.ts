@@ -1,4 +1,5 @@
 // Supabase Edge Function "crm-jobs" (verify_jwt: false – needs the x-job-token from crm_job_tokens).
+// Approved by Ran 6.12.2026.
 // Nightly market crawl of Jerusalem office websites → market_listings, plus housekeeping:
 //  - baseline: listings found on a source's first crawl day are its existing stock, not "new"
 //  - a listing that disappears for 7+ days and comes back counts as re-listed (new again)
@@ -254,7 +255,7 @@ async function alon(page: number) {
     const addr = m.fave_property_map_address?.[0] || null;
     if (OUTSIDE.test(city + " " + title)) continue;
     const media = x._embedded?.["wp:featuredmedia"]?.[0]?.media_details?.sizes;
-    rows.push({ id: `alon-${x.id}`, source: "Alon Central", url: x.link, title: title.replace(/^for sale[:\s-]*/i, "").slice(0, 140),
+    rows.push({ id: `alon-${x.id}`, source: "Alon Central", url: x.link, title: title.replace(/^for sale[:\s-]*/i, "").replace(/^[\s|:–-]+/, "").slice(0, 140),
       hood: hoodEn(city) || hoodEn(title) || hoodEn(addr), type: typeFrom(title),
       rooms: (() => { const b = num(m.fave_property_bedrooms?.[0]); return roomsFrom(title) ?? (b ? b + 1 : null); })(),
       sqm: num(m.fave_property_size?.[0]), price: num(m.fave_property_price?.[0]),
@@ -301,7 +302,7 @@ async function jimmo() {
   for (const u of urls.filter((u) => !known.has(idOf(u))).slice(0, 25)) {
     try {
       const h = await get(u); const text = strip(h);
-      const title = meta(h, "og:title").replace(/\s*-\s*JERUSALEM IMMOBILIER.*$/i, "").trim();
+      const title = meta(h, "og:title").replace(/\s*[-–—|]\s*JERUSALEM IMMOBILIER.*$/i, "").trim();
       if (/\blocation\b|à louer|a louer|\/mois|par mois/i.test(title + " " + text.slice(0, 3000)) && !/\bvente\b/i.test(text.slice(0, 3000))) { skipped++; continue; }
       if (OUTSIDE.test(title)) { skipped++; continue; }
       const price = priceFrom(text);
@@ -328,7 +329,7 @@ async function remax(page: number) {
       const price = (() => { const m = text.match(/₪\s?([\d,]{5,})|([\d,]{5,})\s?₪/); return m ? +(m[1] || m[2]).replace(/,/g, "") : null; })();
       if (!price || price < 300000 || /\brent\b|rental/i.test(slug)) continue;
       const head = (chunk.match(/<h\d[^>]*>([\s\S]*?)<\/h\d>/i) || [])[1];
-      const title = strip(head || "") || slug.replace(/-/g, " ");
+      const title = strip(head || "") || (s => s.charAt(0).toUpperCase() + s.slice(1))(slug.replace(/-/g, " "));
       if (OUTSIDE.test(slug + " " + text.slice(0, 400))) continue;
       rows.push({ id: `remax-${slug.slice(0, 90)}`, source: "רימקס ירושלים", url: `${base}/en/properties/${slug}`, title: title.slice(0, 140),
         hood: hoodEn(text.slice(0, 500)) || hoodEn(slug), type: typeFrom(slug + " " + title), rooms: roomsFrom(slug.replace(/-/g, " ")) ?? roomsFrom(title),
@@ -351,7 +352,7 @@ async function rightplace(page: number) {
     const price = (() => { const m = text.match(/([\d,]{7,})\s*₪|₪\s*([\d,]{7,})/); return m ? +(m[1] || m[2]).replace(/,/g, "") : null; })();
     if (!price || price < 300000) continue;
     const type = typeFrom(text.slice(0, 300));
-    if (type === "מסחרי" || /מחסן|אולם|קליניקה|מבנה תעשייה|בניין שלם/.test(text.slice(0, 300))) continue;
+    if (type === "מסחרי" || /מחסן|אולם|קליניקה|תעשי|אחסנ|שטח למכירה|שטח ל|מגרש|בניין שלם/.test(text.slice(0, 300))) continue;
     const head = strip((chunk.match(/<h\d[^>]*>([\s\S]*?)<\/h\d>/i) || [])[1] || "");
     const hood = hoodOf(" " + text.slice(0, 600) + " ");
     rows.push({ id: `rightplace-${pid}`, source: "RIGHT PLACE", url: `${base}/property/${pid}`, title: (head || [type, hood].filter(Boolean).join(" ב")).slice(0, 140),
@@ -372,8 +373,9 @@ async function c21() {
     const text = strip(chunk);
     const price = priceFrom(text); if (!price || price < 300000) continue;
     if (OUTSIDE.test(text.slice(0, 400))) continue;
-    rows.push({ id: `c21-${pid}`, source: "סנצ׳ורי 21 רחביה", url: `${base}/index.php?type=property&id=${pid}`, title: text.slice(0, 80),
-      hood: hoodOf(" " + text.slice(0, 400) + " "), type: typeFrom(text.slice(0, 200)), rooms: roomsFrom(text), sqm: sqmFrom(text), price,
+    const hood = hoodOf(" " + text.slice(0, 600) + " "), type = typeFrom(text.slice(0, 200)), rooms = roomsFrom(text);
+    rows.push({ id: `c21-${pid}`, source: "סנצ׳ורי 21 רחביה", url: `${base}/index.php?type=property&id=${pid}`, title: [type, rooms && rooms + " חדרים", hood && "ב" + hood].filter(Boolean).join(" "),
+      hood, type, rooms, sqm: sqmFrom(text), price,
       raw: { text: text.slice(0, 400) }, _img: imgIn(chunk, base) });
   }
   return { saved: await upsert(rows), cards: C.size, how, size: html.length, more: false };
