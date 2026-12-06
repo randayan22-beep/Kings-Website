@@ -1,6 +1,7 @@
 [
 {
 "id": "695efbbc3c9b47c09b7cd9c2",
+"crm": "ran",
 "name_he": "רן דיין",
 "name_en": "Ran Dayan",
 "role_he": "בעלים ומנהל",
@@ -12,6 +13,7 @@
 },
 {
 "id": "695efbbc3c9b47c09b7cd9c1",
+"crm": "yehonatan",
 "name_he": "יונתן מרגלית",
 "name_en": "Yehonatan Margalit",
 "phone": "+972522352225",
@@ -21,6 +23,7 @@
 },
 {
 "id": "695f10cc0935ff1e57aabcc0",
+"crm": "israel",
 "name_he": "ישראל מארק",
 "name_en": "Israel Mark",
 "phone": "+972544355366",
@@ -30,6 +33,7 @@
 },
 {
 "id": "695efbbc3c9b47c09b7cd9c3",
+"crm": "refael",
 "name_he": "רפאל באך",
 "name_en": "Refael Bach",
 "phone": "+972556871172",
@@ -39,6 +43,7 @@
 },
 {
 "id": "6964d579ca3d22aed51dfe3e",
+"crm": "tova",
 "name_he": "טובה וינברג",
 "name_en": "Tova Weinberg",
 "phone": "+972534160373",
@@ -48,6 +53,7 @@
 },
 {
 "id": "6964d43ee5ed28436b526e9e",
+"crm": "david",
 "name_he": "דוד ג׳ורג",
 "name_en": "David Georges",
 "phone": "+972534550053",
@@ -57,6 +63,7 @@
 },
 {
 "id": "6964d49a7ff50bcd8f26213d",
+"crm": "zakaria",
 "name_he": "זכריה דיין",
 "name_en": "Zakaria Dayan",
 "phone": "+972526913963",
@@ -66,6 +73,7 @@
 },
 {
 "id": "6978a1f9f8b438436657036b",
+"crm": "eliyahu",
 "name_he": "אליהו אייזן",
 "name_en": "Eliyahu Eisen",
 "phone": "+972544872861",
@@ -75,6 +83,7 @@
 },
 {
 "id": "wa-shimon-abitbul",
+"crm": "shimon",
 "name_he": "שמעון אביטבול",
 "name_en": "Shimon Abitbul",
 "phone": "+972542817948",
@@ -84,6 +93,7 @@
 },
 {
 "id": "asher-barel",
+"crm": "asher",
 "name_he": "אשר בראל",
 "name_en": "Asher Barel",
 "phone": "+972545433985",
@@ -93,6 +103,7 @@
 },
 {
 "id": "ariel-yacoboff",
+"crm": "ariel-y",
 "name_he": "אריאל יעקובוף",
 "name_en": "Ariel Yacoboff",
 "phone": "+972587853502",

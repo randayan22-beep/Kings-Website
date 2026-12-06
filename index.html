@@ -582,8 +582,11 @@ function mergeLive(json,rows){const J=new Map(json.map(p=>[p.id,p]));
       price:r.price,sqm:r.sqm,rooms:r.rooms,home:site.home!==false,bedrooms:site.bedrooms??(r.rooms?Math.max(1,Math.floor(r.rooms)-1):null),floor:r.floor,total_floors:r.total_floors,exclusive:!!r.exclusive,agent_id:site.agent_id||AGENT_OF[r.owner_key]||'',
       amenities:site.amenities||[],description_he:r.description||'',description_en:site.description_en||r.description||'',images:imgs,collage:false}})}
 const live=fetch(CRM_API,{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
-Promise.all([fetch('data/properties.json').then(r=>r.json()),fetch('data/agents.json').then(r=>r.json()),live])
-  .then(([p,a,rows])=>{P=Array.isArray(rows)?mergeLive(p,rows):p;A=a;chrome();render()})
+/* details agents updated themselves in the CRM (email, phone, English name) override data/agents.json */
+const team=fetch(CRM_API.split('/rest/')[0]+'/rest/v1/rpc/site_team_live',{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
+const teamMerge=(a,t)=>!Array.isArray(t)?a:a.map(x=>{const l=t.find(y=>y.key&&y.key===x.crm);return l?{...x,...(l.email?{email:l.email}:{}),...(l.phone?{phone:l.phone,whatsapp:l.phone}:{}),...(l.name_en?{name_en:l.name_en}:{})}:x});
+Promise.all([fetch('data/properties.json').then(r=>r.json()),fetch('data/agents.json').then(r=>r.json()),live,team])
+  .then(([p,a,rows,t])=>{P=Array.isArray(rows)?mergeLive(p,rows):p;A=teamMerge(a,t);chrome();render()})
   .catch(()=>{$('#app').innerHTML='<section class="band"><div class="wrap"><p>Could not load listings.</p></div></section>'});
 }
 </script>
