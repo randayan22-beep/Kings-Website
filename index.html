@@ -315,7 +315,7 @@ teamH:'הצוות שלנו',teamP:'סוכנים שמכירים את ירושלי
 ctaH:'לא בטוחים איזו שכונה מתאימה לכם?',ctaP:'ספרו לנו מה אתם מחפשים, ונחזור אליכם עם נכסים שמתאימים בדיוק.',
 results:'נכסים',none:'לא נמצאו נכסים התואמים לחיפוש.',reset:'ניקוי',excl:'בלעדיות',newp:'פרויקט חדש',onlyFav:'מועדפים',sort:'מיון',
 sNew:'מומלצים',sLow:'מחיר: מהנמוך',sHigh:'מחיר: מהגבוה',sSize:'שטח: מהגדול',forSale:'למכירה',
-sqm:'מ״ר',bedsS:'חד׳ שינה',roomsS:'חדרים',baths:'חדרי רחצה',floor:'קומה',of:'מתוך',ground:'קרקע',year:'שנת בנייה',exclusive:'בלעדיות',
+sqm:'מ״ר',sqmIn:'מ״ר בנוי',sqmOut:'מ״ר חוץ',bedsS:'חד׳ שינה',roomsS:'חדרים',baths:'חדרי רחצה',floor:'קומה',of:'מתוך',ground:'קרקע',year:'שנת בנייה',exclusive:'בלעדיות',
 details:'על הנכס',amen:'מאפיינים',inv:'כדאי לדעת',agentH:'לתיאום ביקור',agentP:'הסוכנים שלנו זמינים לכל שאלה.',waAsk:'וואטסאפ',call:'חיוג',copy:'שיתוף',copied:'הקישור הועתק',video:'סרטון הנכס',similar:'נכסים נוספים באזור',allPh:'כל התמונות',map:'מפה',
 waMsg:'שלום, אשמח לפרטים על הנכס: ',noImg:'תמונות בקרוב',onReq:'מחיר לפי פנייה',
 aboutH:'משרד בוטיק לנדל״ן יוקרה בירושלים',aboutP:'KINGS Jerusalem Luxury Real Estate פועל מרחוב קינג ג׳ורג׳ ומתמחה בנכסי יוקרה בשכונות המבוקשות של ירושלים. אנחנו מלווים קונים מהארץ ומחו״ל, משקיעים ובעלי נכסים – מהחיפוש הראשון ועד החתימה.',
@@ -339,7 +339,7 @@ teamH:'Our team',teamP:'Agents who know Jerusalem from the inside, in English an
 ctaH:'Not sure which neighborhood is right for you?',ctaP:'Tell us what you are looking for and we will come back with homes that fit.',
 results:'properties',none:'No properties match your search.',reset:'Clear',excl:'Exclusive',newp:'New project',onlyFav:'Favorites',sort:'Sort',
 sNew:'Recommended',sLow:'Price: low to high',sHigh:'Price: high to low',sSize:'Size: largest',forSale:'For sale',
-sqm:'sqm',bedsS:'bd',roomsS:'rooms',baths:'Bathrooms',floor:'Floor',of:'of',ground:'Ground',year:'Built',exclusive:'Exclusive',
+sqm:'sqm',sqmIn:'sqm built',sqmOut:'sqm outdoor',bedsS:'bd',roomsS:'rooms',baths:'Bathrooms',floor:'Floor',of:'of',ground:'Ground',year:'Built',exclusive:'Exclusive',
 details:'About the property',amen:'Features',inv:'Good to know',agentH:'Book a viewing',agentP:'Our agents are available for any question.',waAsk:'WhatsApp',call:'Call',copy:'Share',copied:'Link copied',video:'Property video',similar:'More in the area',allPh:'All photos',map:'Map',
 waMsg:'Hello, I would like details about the property: ',noImg:'Photos coming soon',onReq:'Price on request',
 aboutH:'A boutique luxury brokerage in Jerusalem',aboutP:'KINGS Jerusalem Luxury Real Estate works from King George Street and specializes in luxury homes in Jerusalem\'s most sought-after neighborhoods. We guide local and international buyers, investors and owners from the first search to the signing.',
@@ -393,7 +393,7 @@ document.addEventListener('error',e=>{const el=e.target;if(el.tagName!=='IMG')re
 const badge=p=>p.property_type==='new_project'?`<span class="ribbon new">${t('newp')}</span>`:p.exclusive?`<span class="ribbon">${t('exclusive')}</span>`:'';
 const favBtn=p=>{const on=favs.includes(p.id);return `<button class="fav ${on?'on':''}" data-fav="${esc(p.id)}" aria-label="${t('favorites')}" aria-pressed="${on}">${ic('heart','')}</button>`};
 const roomsOf=p=>p.rooms||(p.bedrooms?p.bedrooms+1:null);
-const specs=p=>{const r=lang==='he'?roomsOf(p):p.bedrooms;return `<div class="specs">${r?`<span>${ic('bed')}${r} ${lang==='he'?t('roomsS'):t('bedsS')}</span>`:''}${p.sqm?`<span>${ic('area')}${p.sqm} ${t('sqm')}</span>`:''}${p.floor!=null&&p.floor!==''?`<span>${ic('floor')}${p.floor===0?t('ground'):t('floor')+' '+p.floor}</span>`:''}</div>`};
+const specs=p=>{const r=lang==='he'?roomsOf(p):p.bedrooms;return `<div class="specs">${r?`<span>${ic('bed')}${r} ${lang==='he'?t('roomsS'):t('bedsS')}</span>`:''}${p.sqm?`<span>${ic('area')}${p.sqm}${p.sqm_out?'+'+p.sqm_out:''} ${t('sqm')}</span>`:''}${p.floor!=null&&p.floor!==''?`<span>${ic('floor')}${p.floor===0?t('ground'):t('floor')+' '+p.floor}</span>`:''}</div>`};
 function card(p){const hood=L(HOODS[p.neighborhood]);
   return `<a class="card" href="#p-${esc(p.id)}"><div class="photo">${pic(p.images[0],hood,false,cover(p),720)}${badge(p)}${favBtn(p)}
   <div class="price num"><small>${p['price_note_'+lang]?esc(p['price_note_'+lang]):t('forSale')}</small>${money(p.price)}</div></div>
@@ -474,7 +474,7 @@ function viewProperty(id){
   if(!agents.length)agents.push(A[0]);
   const url=location.origin+'/p/'+encodeURIComponent(p.id)+(lang==='en'?'?lang=en':''),msg=t('waMsg')+title+' – '+url;
   lbImgs=p.images;lbCover=cover(p);
-  const facts=[lang==='he'&&roomsOf(p)&&['bed',roomsOf(p),t('roomsS')],['area',p.sqm,t('sqm')],p.bedrooms&&['bed',p.bedrooms,t('beds')],p.bathrooms&&['bath',p.bathrooms,t('baths')],p.floor!=null&&['floor',p.floor===0?t('ground'):p.floor+(p.total_floors?' '+t('of')+' '+p.total_floors:''),t('floor')],p.year_built&&['cal',p.year_built,t('year')]].filter(Boolean);
+  const facts=[lang==='he'&&roomsOf(p)&&['bed',roomsOf(p),t('roomsS')],p.sqm&&['area',p.sqm,p.sqm_out?t('sqmIn'):t('sqm')],p.sqm_out&&['area',p.sqm_out,t('sqmOut')],p.bedrooms&&['bed',p.bedrooms,t('beds')],p.bathrooms&&['bath',p.bathrooms,t('baths')],p.floor!=null&&['floor',p.floor===0?t('ground'):p.floor+(p.total_floors?' '+t('of')+' '+p.total_floors:''),t('floor')],p.year_built&&['cal',p.year_built,t('year')]].filter(Boolean);
   const sim=P.filter(x=>x.neighborhood===p.neighborhood&&x.id!==p.id).concat(P.filter(x=>x.neighborhood!==p.neighborhood&&x.property_type===p.property_type)).filter(x=>x.id!==p.id).slice(0,3);
   const street=String(p.address||'').replace(/\d+\s*[א-ת]?(?=\s|,|$)/g,'').replace(/\s+,/g,',').trim();
   const mapQ=street.length>2?'https://www.google.com/maps/search/'+encodeURIComponent(street+', '+(hood||'')+', ירושלים'):'';
@@ -571,15 +571,15 @@ window.addEventListener('hashchange',()=>{closeLb();render()});
 
 /* Live listings: the CRM's "מוצג באתר" switch decides what appears here (Supabase, public read of on-site rows only).
    data/properties.json keeps the English texts and serves as a fallback if the database can't be reached. */
-const CRM_API='https://fqnvnaprmoujmxlizhva.supabase.co/rest/v1/crm_properties?select=id,title,deal,type,hood,price,rooms,sqm,floor,total_floors,description,photos,exclusive,owner_key,site,created_at&order=created_at.desc';
+const CRM_API='https://fqnvnaprmoujmxlizhva.supabase.co/rest/v1/crm_properties?select=id,title,deal,type,hood,price,rooms,sqm,sqm_out,floor,total_floors,description,photos,exclusive,owner_key,site,created_at&order=created_at.desc';
 const CRM_KEY='sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const AGENT_OF={ran:'695efbbc3c9b47c09b7cd9c2',yehonatan:'695efbbc3c9b47c09b7cd9c1',israel:'695f10cc0935ff1e57aabcc0',refael:'695efbbc3c9b47c09b7cd9c3',tova:'6964d579ca3d22aed51dfe3e',david:'6964d43ee5ed28436b526e9e',zakaria:'6964d49a7ff50bcd8f26213d',eliyahu:'6978a1f9f8b438436657036b',shimon:'wa-shimon-abitbul'};
 function mergeLive(json,rows){const J=new Map(json.map(p=>[p.id,p]));
   const slugOf=h=>Object.keys(HOODS).find(k=>HOODS[k][0]===h)||'';const typeOf=t=>Object.keys(TYPES).find(k=>TYPES[k][0]===t)||'apartment';
   return rows.map(r=>{const base=J.get(r.id),site=r.site||{};const imgs=(r.photos||[]).length?r.photos:(base?.images||[]);
-    if(base)return{...base,price:r.price??base.price,sqm:r.sqm??base.sqm,rooms:r.rooms??null,exclusive:!!r.exclusive,images:imgs,home:site.home!==false};
+    if(base)return{...base,price:r.price??base.price,sqm:r.sqm??base.sqm,sqm_out:r.sqm_out??null,rooms:r.rooms??null,exclusive:!!r.exclusive,images:imgs,home:site.home!==false};
     return{id:r.id,_new:true,title_he:r.title,title_en:site.title_en||r.title,neighborhood:site.neighborhood||slugOf(r.hood),property_type:site.property_type||typeOf(r.type),purpose:r.deal==='השכרה'?'rent':'sale',
-      price:r.price,sqm:r.sqm,rooms:r.rooms,home:site.home!==false,bedrooms:site.bedrooms??(r.rooms?Math.max(1,Math.floor(r.rooms)-1):null),floor:r.floor,total_floors:r.total_floors,exclusive:!!r.exclusive,agent_id:site.agent_id||AGENT_OF[r.owner_key]||'',
+      price:r.price,sqm:r.sqm,sqm_out:r.sqm_out??null,rooms:r.rooms,home:site.home!==false,bedrooms:site.bedrooms??(r.rooms?Math.max(1,Math.floor(r.rooms)-1):null),floor:r.floor,total_floors:r.total_floors,exclusive:!!r.exclusive,agent_id:site.agent_id||AGENT_OF[r.owner_key]||'',
       amenities:site.amenities||[],description_he:r.description||'',description_en:site.description_en||r.description||'',images:imgs,collage:false}})}
 const live=fetch(CRM_API,{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
 /* details agents updated themselves in the CRM (email, phone, English name) override data/agents.json */
