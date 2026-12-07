@@ -781,12 +781,14 @@ function bootSheet() {
    <label>סיסמה חדשה (8 תווים לפחות)<input name="pw" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label><label>שוב<input name="pw2" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">הפעלה</button><button class="btn" type="button" data-a="toLogin">חזרה</button></div></form></div>`);
 }
-function pwSheet(first) {
-  /* first = right after signing in from a WhatsApp link (or the first time on this device): offer a password so the agent never needs a new link */
-  sheet(`<div class="sh"><h2>${first ? 'נכנסת בהצלחה ✓' : 'סיסמה לכניסה'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-   ${first ? '<p style="margin-top:0"><b>כדאי לקבוע עכשיו סיסמה.</b> ככה, אם האפליקציה תתנתק או תיכנס/י ממכשיר אחר, בוחרים את השם ומקלידים את הסיסמה – בלי לבקש קישור חדש.</p>' : '<p class="note" style="margin-top:0">עם סיסמה נכנסים מכל מכשיר: בוחרים את השם ומקלידים את הסיסמה, בלי לבקש קישור.</p>'}
+let PWLOCK = false; /* signed in from a WhatsApp link: a password must be set before using the app */
+function pwSheet(first, required) {
+  /* first = right after signing in (link) or the first time on this device; required = from a link: no way around it */
+  PWLOCK = !!required; $('#afBtn').style.display = required ? 'none' : '';
+  sheet(`<div class="sh"><h2>${first ? 'נכנסת בהצלחה ✓' : 'סיסמה לכניסה'}</h2>${required ? '' : '<button class="x" data-a="close" aria-label="סגירה">×</button>'}</div><div class="sb">
+   ${required ? '<p style="margin-top:0"><b>שלב אחרון: קובעים סיסמה.</b> מעכשיו נכנסים עם השם והסיסמה – מכל מכשיר, בלי לבקש קישור. שכחת סיסמה? רן ישלח קישור חדש.</p>' : first ? '<p style="margin-top:0"><b>כדאי לקבוע עכשיו סיסמה.</b> ככה, אם האפליקציה תתנתק או תיכנס/י ממכשיר אחר, בוחרים את השם ומקלידים את הסיסמה – בלי לבקש קישור חדש.</p>' : '<p class="note" style="margin-top:0">עם סיסמה נכנסים מכל מכשיר: בוחרים את השם ומקלידים את הסיסמה, בלי לבקש קישור.</p>'}
    <form id="pwform" class="form"><label class="full">סיסמה חדשה (6 תווים לפחות)<input name="pw" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label><label class="full">שוב, לאימות<input name="pw2" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label>
-   <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">שמירת הסיסמה</button>${first ? '<button class="btn" type="button" data-a="close">אחר כך</button>' : ''}</div></form>
+   <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">שמירת הסיסמה</button>${first && !required ? '<button class="btn" type="button" data-a="close">אחר כך</button>' : ''}</div></form>
    <p class="note">את/ה נשאר/ת מחובר/ת במכשיר הזה גם בלי להקליד סיסמה בכל פעם.</p></div>`);
 }
 function meSheet() {
@@ -1684,6 +1686,7 @@ function sheet(html) {
 }
 /* noHist: the history entry was already used up (phone back) or is handled by the caller */
 function closeSheet(noHist) {
+  if (PWLOCK) { if (NAV.sheet && noHist === true) history.pushState({ k: 'sheet' }, ''); return; }
   if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); }
   if (!me) return;
   $('#ov').classList.remove('on'); document.body.style.overflow = ''; const s = $('#sheet'); for (const k of Object.keys(s.dataset)) delete s.dataset[k];
@@ -1758,7 +1761,9 @@ async function boot() {
   try { await loadAll(); } catch (e) { return fail(e, 'טעינת הנתונים נכשלה'); }
   $('#afBtn').style.display = ''; closeSheet(); render();
   /* no password yet: offer one right after a link sign-in, and once on each device for agents already signed in */
-  if (!session.user.user_metadata?.pw_set && (viaLink || !localStorage.getItem('kcrm-pwask'))) { try { localStorage.setItem('kcrm-pwask', '1'); } catch (_) { } pwSheet(true); }
+  if (session.user.user_metadata?.pw_set) { try { localStorage.removeItem('kcrm-pwreq'); } catch (_) { } }
+  else if (viaLink || localStorage.getItem('kcrm-pwreq')) { try { localStorage.setItem('kcrm-pwreq', '1'); localStorage.setItem('kcrm-pwask', '1'); } catch (_) { } pwSheet(true, true); }
+  else if (!localStorage.getItem('kcrm-pwask')) { try { localStorage.setItem('kcrm-pwask', '1'); } catch (_) { } pwSheet(true); }
 }
 
 /* ---------- events ---------- */
@@ -1956,7 +1961,7 @@ document.addEventListener('submit', async e => {
       if (f.elements.pw.value !== f.elements.pw2.value) return toast('הסיסמאות לא זהות');
       const { error } = await sb.auth.updateUser({ password: f.elements.pw.value, data: { pw_set: true } });
       if (error) return toast(error.message);
-      closeSheet(); toast('הסיסמה נשמרה ✓ – מעכשיו אפשר להיכנס עם השם והסיסמה'); return;
+      PWLOCK = false; try { localStorage.removeItem('kcrm-pwreq'); } catch (_) { } $('#afBtn').style.display = ''; closeSheet(); toast('הסיסמה נשמרה ✓ – מעכשיו נכנסים עם השם והסיסמה'); return;
     }
     if (f.id === 'pform') {
       const d = Object.fromEntries(new FormData(f)); const id = s.dataset.eid || 'k' + Date.now().toString(36); const old = props[id] || {};
