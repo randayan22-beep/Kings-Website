@@ -53,14 +53,18 @@ const all = () => Object.values(props);
 const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '';
 const purl = s => !s ? '' : s.startsWith('sb:') ? `${SB}/storage/v1/object/public/property-photos/${s.slice(3)}` : s.startsWith('w/') ? 'https://www.kings-jerusalem.com/img/' + s : /^(m:|p:)/.test(s) ? B44 + (s.startsWith('m:') ? 'mp/public/' : 'public/') + '695ef89753c5a9fa95b0602f/' + s.slice(2) : s;
 const thumb = (s, w) => { const u = purl(s); return /^https:\/\/fqnvnaprmoujmxlizhva/.test(u) ? 'https://wsrv.nl/?url=' + encodeURIComponent(u.slice(8)) + '&w=' + w + '&fit=inside&we&output=webp&q=78' : u; };
+/* office listings: built area and outdoor area (balconies, garden, roof) are kept apart */
+const sqmHe = p => p.sqm || p.sqmOut ? [p.sqm && p.sqm + ' מ״ר בנוי', p.sqmOut && p.sqmOut + ' מ״ר חוץ'].filter(Boolean).join(' + ') : '';
+const sqmEn = p => p.sqm || p.sqmOut ? [p.sqm && p.sqm + ' sqm built', p.sqmOut && p.sqmOut + ' sqm outdoor'].filter(Boolean).join(' + ') : '';
+const sqmShort = p => [p.sqm && p.sqm + ' מ״ר', p.sqmOut && '+ ' + p.sqmOut + ' חוץ'].filter(Boolean).join(' ');
 const ppm = (price, sqm) => price && sqm ? '₪' + Math.round(price / sqm).toLocaleString('he-IL') + ' למ״ר' : '';
 /* market: a listing found on its office's first crawl (baseline) is that office's existing stock, not new */
 const isNew = (m, days = 3) => !!m && !m.baseline && !!m.first && (Date.now() - new Date(m.first).getTime()) < days * 864e5;
 const fail = (e, m) => { console.error(e); toast((m || 'שגיאה') + (e?.message ? ': ' + e.message : '')); };
 
 /* ---------- data ---------- */
-const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false, total: r.total_floors, listing: r.listing || {}, portals: r.portals || {} });
-const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false }, total_floors: p.total ?? null, listing: p.listing || {} });
+const fromProp = r => ({ id: r.id, title: r.title, deal: r.deal, type: r.type, hood: r.hood, address: r.address, price: r.price, rooms: r.rooms, sqm: r.sqm, sqmOut: r.sqm_out, floor: r.floor, desc: r.description, owner: r.owner_key, co: r.co_keys || [], exclusive: r.exclusive, exclUntil: r.excl_until, status: r.status, onSite: r.on_site, photos: r.photos || [], created: r.created_at, source: r.source, site: r.site || {}, home: r.site?.home !== false, total: r.total_floors, listing: r.listing || {}, portals: r.portals || {} });
+const toProp = p => ({ id: p.id, title: p.title, deal: p.deal, type: p.type, hood: p.hood || null, address: p.address || null, price: p.price || null, rooms: p.rooms || null, sqm: p.sqm || null, sqm_out: p.sqmOut || null, floor: p.floor ?? null, description: p.desc || null, owner_key: p.owner, co_keys: p.co || [], exclusive: !!p.exclusive, excl_until: p.exclUntil || null, status: p.status || 'פעיל', on_site: !!p.onSite, photos: p.photos || [], source: p.source || 'CRM', site: { ...(p.site || {}), home: p.home !== false }, total_floors: p.total ?? null, listing: p.listing || {} });
 const fromCli = r => ({ id: r.id, agent: r.agent_key, name: r.name, phone: r.phone, deal: r.deal, budget: r.budget, rooms: r.rooms, type: r.type, hoods: r.hoods || [], notes: r.notes, source: r.source, created: r.created_at, lastContact: r.last_contact_at, prefs: r.prefs || {} });
 
 async function loadAll() {
@@ -119,7 +123,7 @@ function card(p) {
    <button class="pick" data-pick="${esc(p.id)}" aria-label="בחירה" aria-pressed="${picked}">${picked ? ic('check') : ''}</button>
    <div class="badges">${p.exclusive ? '<span class="b b-ex">בלעדיות</span>' : ''}${p.onSite ? '<span class="b b-site">באתר</span>' : ''}${portBadge(p)}${p.status && p.status !== 'פעיל' ? `<span class="b b-st">${esc(p.status)}</span>` : ''}</div></div>
   <div class="cb"><div class="price">${money(p.price)}</div><div class="ttl">${esc(p.title)}</div>
-   <div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר'].filter(Boolean).map(esc).join(' · ')}</div>
+   <div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', sqmShort(p)].filter(Boolean).map(esc).join(' · ')}</div>
    <div class="own">${av(p.owner)}<span>${esc(o ? o.name : 'לא משויך')}</span>${(p.co || []).length ? `<small>${p.co.length > 1 ? '+' + p.co.length + ' שותפים' : '+ שותף'}</small>` : ''}</div></div></article>`;
 }
 function viewProps() {
@@ -137,7 +141,7 @@ function detail(id) {
   const p = props[id]; if (!p) return; const o = ag(p.owner); const mine = p.owner === me; const ed = canEdit(p);
   sheet(`<div class="sh"><h2>${esc(p.title)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   ${p.photos?.length ? `<div class="gal">${p.photos.map(s => `<a href="${esc(purl(s))}" target="_blank" rel="noopener"><img src="${esc(thumb(s, 1000))}" onerror="this.onerror=null;this.src='${esc(purl(s))}'" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
-  <div class="facts"><div><b>${money(p.price)}</b><span>${esc(p.deal || 'מכירה')}</span></div>${p.rooms ? `<div><b>${esc(p.rooms)}</b><span>חדרים</span></div>` : ''}${p.sqm ? `<div><b>${esc(p.sqm)}</b><span>מ״ר</span></div>` : ''}${p.floor != null && p.floor !== '' ? `<div><b>${esc(p.floor)}</b><span>קומה</span></div>` : ''}<div><b>${esc(p.hood || '—')}</b><span>${esc(p.type || '')}</span></div></div>
+  <div class="facts"><div><b>${money(p.price)}</b><span>${esc(p.deal || 'מכירה')}</span></div>${p.rooms ? `<div><b>${esc(p.rooms)}</b><span>חדרים</span></div>` : ''}${p.sqm ? `<div><b>${esc(p.sqm)}</b><span>מ״ר בנוי</span></div>` : ''}${p.sqmOut ? `<div><b>${esc(p.sqmOut)}</b><span>מ״ר חוץ</span></div>` : ''}${p.floor != null && p.floor !== '' ? `<div><b>${esc(p.floor)}</b><span>קומה</span></div>` : ''}<div><b>${esc(p.hood || '—')}</b><span>${esc(p.type || '')}</span></div></div>
   <div class="box"><h3>מי מחזיק בנכס</h3>
    <div class="row">${av(p.owner)}<div class="grow"><b>${esc(o ? o.name : 'לא משויך')}</b>${p.exclusive ? ` · <span class="b b-ex">בלעדיות${p.exclUntil ? ' עד ' + esc(dmy(p.exclUntil)) : ''}</span>` : ' · ללא בלעדיות'}</div>
     ${o?.phone && !mine ? `<a class="btn sm" href="tel:${esc(o.phone)}" aria-label="חיוג">${ic('phone')}</a><a class="btn sm wa" href="${wa(o.phone)}" target="_blank" rel="noopener" aria-label="וואטסאפ">${ic('wa')}</a>` : ''}</div>
@@ -220,11 +224,11 @@ function msgFor(ids, client, lang = 'he') {
   const ps = ids.map(i => props[i]).filter(Boolean);
   if (lang === 'en') {
     const hi = client?.name && !hasHeb(client.name) ? `Hello ${client.name.split(' ')[0]},\n` : 'Hello,\n';
-    const body = ps.map((p, i) => `${ps.length > 1 ? (i + 1) + '. ' : ''}${p.site?.title_en || factsEn(p)}\n${[p.site?.title_en ? hoodEn(p.hood) : '', p.site?.title_en && p.rooms && p.rooms + ' rooms', p.sqm && p.sqm + ' sqm', priceEn(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · exclusive to KINGS' : ''}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`).join('\n\n');
+    const body = ps.map((p, i) => `${ps.length > 1 ? (i + 1) + '. ' : ''}${p.site?.title_en || factsEn(p)}\n${[p.site?.title_en ? hoodEn(p.hood) : '', p.site?.title_en && p.rooms && p.rooms + ' rooms', sqmEn(p), priceEn(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · exclusive to KINGS' : ''}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`).join('\n\n');
     return `${hi}${ps.length > 1 ? 'I have put together a few properties that may suit you:' : 'I wanted to share a property that may suit you:'}\n\n${body}\n\nI would be happy to arrange a viewing.\n${signOff('en')}`;
   }
   const hi = client?.name ? `שלום ${client.name.split(' ')[0]},\n` : 'שלום,\n';
-  const body = ps.map((p, i) => `${ps.length > 1 ? (i + 1) + '. ' : ''}${p.title}\n${[p.hood, p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', money(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · בבלעדיות KINGS' : ''}${p.onSite ? '\n' + SITE + p.id : ''}`).join('\n\n');
+  const body = ps.map((p, i) => `${ps.length > 1 ? (i + 1) + '. ' : ''}${p.title}\n${[p.hood, p.rooms && p.rooms + ' חדרים', sqmHe(p), money(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · בבלעדיות KINGS' : ''}${p.onSite ? '\n' + SITE + p.id : ''}`).join('\n\n');
   const meA = ag(me);
   return `${hi}${ps.length > 1 ? 'ריכזתי עבורך כמה נכסים שיכולים להתאים:' : 'רציתי לשתף נכס שיכול להתאים לך:'}\n\n${body}\n\nאשמח לתאם ביקור.\n${meA ? meA.name + ' | ' : ''}KINGS Jerusalem`;
 }
@@ -257,7 +261,8 @@ function editSheet(id, prefill) {
    <label>כתובת<input name="address" value="${esc(p.address || '')}"></label>
    <label>מחיר (₪)<input name="price" inputmode="numeric" value="${esc(p.price || '')}"></label>
    <label>חדרים<input name="rooms" inputmode="decimal" value="${esc(p.rooms || '')}"></label>
-   <label>מ״ר<input name="sqm" inputmode="numeric" value="${esc(p.sqm || '')}"></label>
+   <label>מ״ר בנוי<input name="sqm" inputmode="numeric" value="${esc(p.sqm || '')}"></label>
+   <label>מ״ר חוץ <small>(מרפסות, גינה, גג)</small><input name="sqmOut" inputmode="numeric" value="${esc(p.sqmOut || '')}"></label>
    <label>קומה<input name="floor" inputmode="numeric" value="${esc(p.floor ?? '')}"></label>
    <label>סוכן אחראי<select name="owner" ${admin ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${p.owner === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
    <label>בלעדיות עד<input name="exclUntil" type="date" value="${esc(p.exclUntil || '')}"></label>
@@ -322,7 +327,7 @@ const ranked = (c, list) => list.map(p => [score(c, p), p]).filter(x => x[0] >= 
 const officeOpen = () => all().filter(p => p.status !== 'נמכר' && p.status !== 'מוקפא');
 const matches = c => ranked(c, officeOpen()).map(x => x[1]);
 function mini(p, s, own) {
-  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b>${!own && isNew(p, 7) ? ' <span class="b b-new">חדש</span>' : ''} <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', p.sqm && p.sqm + ' מ״ר', own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
+  return `<div class="mrow" ${own ? `data-open="${esc(p.id)}"` : ''}>${own ? '' : `<input type="checkbox" class="mchk" data-mpick="${esc(p.id)}" ${msel.has(p.id) ? 'checked' : ''} aria-label="בחירה">`}<div class="grow"><b>${money(p.price)}</b>${!own && isNew(p, 7) ? ' <span class="b b-new">חדש</span>' : ''} <span class="ttl">${esc(p.title)}</span><div class="meta">${[p.hood, p.rooms && p.rooms + ' חד׳', sqmShort(p), own ? (ag(p.owner)?.name || '') : p.src].filter(Boolean).map(esc).join(' · ')}${p.exclusive ? ' · <span class="b b-ex">בלעדיות</span>' : ''}</div></div>${s !== '' ? `<span class="sc">${s}%</span>` : ''}${own ? '' : `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">למודעה</a>`}</div>`;
 }
 function clientDetail(id) {
   const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1], 7) ? 1 : 0) - (isNew(a[1], 7) ? 1 : 0) || b[0] - a[0]);
@@ -811,7 +816,7 @@ const PR_QTY = { card: [250, 500, 1000], flyer: [100, 250, 500, 1000], rollup: [
 /* flyer: text and photos taken from an office property */
 function prFromProp(p) {
   if (!p) return {};
-  const facts = [p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', p.floor != null && p.floor !== '' && 'קומה ' + p.floor, p.deal === 'השכרה' ? 'להשכרה' : 'למכירה'].filter(Boolean).join(' · ');
+  const facts = [p.rooms && p.rooms + ' חדרים', sqmHe(p), p.floor != null && p.floor !== '' && 'קומה ' + p.floor, p.deal === 'השכרה' ? 'להשכרה' : 'למכירה'].filter(Boolean).join(' · ');
   return { hood: p.hood || '', title: p.title || '', price: p.price ? '₪' + Number(p.price).toLocaleString('en-US') : '', facts,
     desc: String(p.desc || '').split(/\n+/).map(x => x.trim()).filter(Boolean).join(' · ').slice(0, 420), photos: (p.photos || []).slice(0, 3).map(purl) };
 }
@@ -1095,7 +1100,7 @@ function portPubSheet(id, rid) {
 function portEnglish(p) {
   const L = p.listing || {}; const a = ag(p.owner) || {};
   const head = p.site?.title_en || factsEn(p).replace(/^./, c => c.toUpperCase());
-  const facts = [hoodEn(p.hood) ? hoodEn(p.hood).replace(/^the /, '') + ', Jerusalem' : 'Jerusalem', p.rooms && p.rooms + ' rooms', p.sqm && p.sqm + ' sqm', p.floor != null && p.floor !== '' ? `floor ${p.floor}${p.total ? ' of ' + p.total : ''}` : ''].filter(Boolean).join(' · ');
+  const facts = [hoodEn(p.hood) ? hoodEn(p.hood).replace(/^the /, '') + ', Jerusalem' : 'Jerusalem', p.rooms && p.rooms + ' rooms', sqmEn(p), p.floor != null && p.floor !== '' ? `floor ${p.floor}${p.total ? ' of ' + p.total : ''}` : ''].filter(Boolean).join(' · ');
   return `${head}\n${facts}\nPrice: ${priceEn(p.price)}${p.exclusive ? ' · exclusive to KINGS' : ''}\n\n${L.descEn || ''}\n\n${[a.nameEn || a.name, a.phone].filter(Boolean).join(' · ')}\nKINGS Jerusalem Luxury Real Estate${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`;
 }
 async function portTranslate(id) {
@@ -1546,8 +1551,8 @@ function viewToday() {
 function mixedMsg(items, c, lang = 'he') {
   const en = lang === 'en';
   const line = (x, i) => { const p = x.p; const n = items.length > 1 ? (i + 1) + '. ' : '';
-    if (x.k === 'o') return en ? `${n}${p.site?.title_en || factsEn(p)}\n${[p.sqm && p.sqm + ' sqm', priceEn(p.price)].filter(Boolean).join(' · ')}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`
-      : `${n}${p.title}\n${[p.hood, p.rooms && p.rooms + ' חדרים', p.sqm && p.sqm + ' מ״ר', money(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · בבלעדיות KINGS' : ''}${p.onSite ? '\n' + SITE + p.id : ''}`;
+    if (x.k === 'o') return en ? `${n}${p.site?.title_en || factsEn(p)}\n${[sqmEn(p), priceEn(p.price)].filter(Boolean).join(' · ')}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`
+      : `${n}${p.title}\n${[p.hood, p.rooms && p.rooms + ' חדרים', sqmHe(p), money(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · בבלעדיות KINGS' : ''}${p.onSite ? '\n' + SITE + p.id : ''}`;
     return en ? `${n}${factsEn(p)}\n${[p.sqm && p.sqm + ' sqm', priceEn(p.price)].filter(Boolean).join(' · ')}`
       : `${n}${[p.type || 'דירה', p.rooms && p.rooms + ' חדרים', p.hood && 'ב' + p.hood].filter(Boolean).join(' ')}\n${[p.sqm && p.sqm + ' מ״ר', money(p.price)].filter(Boolean).join(' · ')}`; };
   const hi = en ? (c?.name && !hasHeb(c.name) ? `Hello ${firstName(c.name)},` : 'Hello,') : (c?.name ? `שלום ${firstName(c.name)},` : 'שלום,');
@@ -1972,7 +1977,7 @@ document.addEventListener('submit', async e => {
         const { error } = await sb.storage.from('property-photos').upload(path, x.blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw error; photos.push('sb:' + path);
       }
-      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d, old), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
+      const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, sqmOut: +d.sqmOut || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d, old), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
       await saveProp(p);
       if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
