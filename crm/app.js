@@ -786,6 +786,7 @@ function bootSheet() {
    <label>סיסמה חדשה (8 תווים לפחות)<input name="pw" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label><label>שוב<input name="pw2" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">הפעלה</button><button class="btn" type="button" data-a="toLogin">חזרה</button></div></form></div>`);
 }
+const VER = { tag: null, pending: false, at: 0 }; /* app version seen at start (auto-update, bottom of file) */
 let PWLOCK = false; /* signed in from a WhatsApp link: a password must be set before using the app */
 function pwSheet(first, required) {
   /* first = right after signing in (link) or the first time on this device; required = from a link: no way around it */
@@ -1691,6 +1692,7 @@ function sheet(html) {
 }
 /* noHist: the history entry was already used up (phone back) or is handled by the caller */
 function closeSheet(noHist) {
+  if (VER.pending && !PWLOCK) { location.reload(); return; }
   if (PWLOCK) { if (NAV.sheet && noHist === true) history.pushState({ k: 'sheet' }, ''); return; }
   if (VOICE.rec?.state === 'recording') { VOICE.rec.onstop = null; VOICE.rec.stop(); voiceStopTracks(); }
   if (!me) return;
@@ -1998,3 +2000,22 @@ document.addEventListener('visibilitychange', async () => { if (document.visibil
 $('#meBtn').addEventListener('click', () => me && meSheet());
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && me) location.reload(); });
 boot();
+
+/* ---------- auto-update: an app left open on the home screen keeps running the old version, so check for a new one
+   whenever the app comes back to the front (and every 10 minutes). Reload right away if nothing is open;
+   if a sheet/form is open, wait until it is closed so no one loses what they typed. ---------- */
+async function verTag() {
+  try { const r = await fetch('app.js', { method: 'HEAD', cache: 'no-store' }); return r.ok ? (r.headers.get('etag') || r.headers.get('last-modified')) : null; } catch (_) { return null; }
+}
+async function verCheck() {
+  if (VER.pending || Date.now() - VER.at < 60000) return; VER.at = Date.now();
+  const t = await verTag(); if (!t) return;
+  if (!VER.tag) { VER.tag = t; return; }
+  if (t === VER.tag) return;
+  VER.pending = true;
+  const busy = $('#ov').classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || AF?.rec;
+  if (!busy) location.reload();
+}
+verTag().then(t => { VER.tag = t; });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verCheck(); });
+setInterval(() => { if (document.visibilityState === 'visible') verCheck(); }, 600000);
