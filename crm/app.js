@@ -23,7 +23,7 @@ const SITE = 'https://www.kings-jerusalem.com/p/'; /* share link with photo prev
 const B44 = 'https://base44.app/api/apps/695ef89753c5a9fa95b0602f/files/';
 const HOODS = ['רחביה','טלביה','המושבה הגרמנית','המושבה היוונית','קטמון הישנה','בקעה','ארנונה','אבו תור','מרכז העיר','נחלאות','מוסררה','בית הכרם','ממילא','ימין משה','הרובע היהודי','קרית שמואל','רסקו','שערי חסד','גבעת שאול','הר נוף','רמות','תלפיות','קרית יובל','בית וגן','הגבעה הצרפתית','ארמון הנציב','עין כרם'];
 const TYPES = ['דירה','פנטהאוז','דופלקס','דירת גן','בית פרטי','פרויקט חדש'];
-const STATUS = ['פעיל','במשא ומתן','נמכר','מוקפא'];
+const STATUS = ['פעיל','במשא ומתן','נמכר','מוקפא','הוסר'];
 const COLORS = ['#0a1c33','#7a5d17','#14532d','#6b2737','#1e3a8a','#5b3a8a','#0f766e','#9a3412'];
 
 let A = [], props = {}, clients = {}, SIGN = [], MKT = [], INBOX = [], me = '', meRow = null, tab = 'today', loadedAt = 0;
@@ -49,7 +49,8 @@ const avColor = id => COLORS[Math.abs([...String(id)].reduce((s, c) => s * 31 + 
 const av = id => { const a = ag(id); return `<span class="av" style="background:${avColor(id)}">${esc(initials(a ? a.name : '?'))}</span>`; };
 const wa = (phone, text) => 'https://wa.me/' + String(phone || '').replace(/\D/g, '').replace(/^0/, '972') + (text ? '?text=' + encodeURIComponent(text) : '');
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); };
-const all = () => Object.values(props);
+const all = () => Object.values(props).filter(p => p.status !== 'הוסר'); /* removed ("not relevant") listings leave every list */
+const removedProps = () => Object.values(props).filter(p => p.status === 'הוסר');
 const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '';
 const purl = s => !s ? '' : s.startsWith('sb:') ? `${SB}/storage/v1/object/public/property-photos/${s.slice(3)}` : s.startsWith('w/') ? 'https://www.kings-jerusalem.com/img/' + s : /^(m:|p:)/.test(s) ? B44 + (s.startsWith('m:') ? 'mp/public/' : 'public/') + '695ef89753c5a9fa95b0602f/' + s.slice(2) : s;
 const thumb = (s, w) => { const u = purl(s); return /^https:\/\/fqnvnaprmoujmxlizhva/.test(u) ? 'https://wsrv.nl/?url=' + encodeURIComponent(u.slice(8)) + '&w=' + w + '&fit=inside&we&output=webp&q=78' : u; };
@@ -134,7 +135,8 @@ function viewProps() {
   <div class="seg">${[['all', 'הכל'], ['mine', 'שלי'], ['excl', 'בלעדיות']].map(([v, l]) => `<button class="${F.view === v ? 'on' : ''}" data-view="${v}">${l}</button>`).join('')}</div>
   ${fCount(F) ? `<p class="count">${fSummary(F)} · <button class="lnk" data-a="mclear" data-kind="props">ניקוי</button></p>` : ''}
   <p class="count">${r.length} נכסים</p>
-  ${r.length ? `<div class="grid">${r.map(card).join('')}</div>` : '<div class="empty">אין נכסים בסינון הזה.</div>'}`;
+  ${r.length ? `<div class="grid">${r.map(card).join('')}</div>` : '<div class="empty">אין נכסים בסינון הזה.</div>'}
+  ${(rm => rm.length ? `<details class="box" style="margin-top:16px"><summary><b>נכסים שהוסרו</b> <span class="meta">(${rm.length}) – לא מופיעים ברשימות. פותחים ומחזירים בשורת הסטטוס</span></summary><div class="rows" style="margin-top:8px">${rm.map(p => `<div class="mrow" data-open="${esc(p.id)}" style="cursor:pointer"><div class="grow"><b>${esc(p.title)}</b><div class="meta">${esc([p.address, ag(p.owner)?.name].filter(Boolean).join(' · '))}</div></div></div>`).join('')}</div></details>` : '')(removedProps().filter(p => isAdmin() || p.owner === me))}`;
 }
 /* ---------- property detail ---------- */
 function detail(id) {
@@ -146,7 +148,9 @@ function detail(id) {
    <div class="row">${av(p.owner)}<div class="grow"><b>${esc(o ? o.name : 'לא משויך')}</b>${p.exclusive ? ` · <span class="b b-ex">בלעדיות${p.exclUntil ? ' עד ' + esc(dmy(p.exclUntil)) : ''}</span>` : ' · ללא בלעדיות'}</div>
     ${o?.phone && !mine ? `<a class="btn sm" href="tel:${esc(o.phone)}" aria-label="חיוג">${ic('phone')}</a><a class="btn sm wa" href="${wa(o.phone)}" target="_blank" rel="noopener" aria-label="וואטסאפ">${ic('wa')}</a>` : ''}</div>
    ${(p.co || []).map(c => `<div class="row">${av(c)}<div class="grow">${esc(ag(c)?.name || c)} <small style="color:var(--mute)">שותף</small></div></div>`).join('')}</div>
-  <div class="box"><div class="row"><div class="grow"><b>מוצג באתר</b><div class="note">${p.onSite ? 'הנכס מופיע ב-kings-jerusalem.com. כיבוי המתג מוריד אותו מהאתר.' : 'הנכס פנימי בלבד. הדלקת המתג מפרסמת אותו באתר.'}</div></div><label class="sw"><input type="checkbox" data-toggle="onSite" ${p.onSite ? 'checked' : ''} ${ed ? '' : 'disabled'} aria-label="מוצג באתר"><span></span></label></div>
+  ${p.status === 'הוסר' ? `<div class="box" style="border-color:#c0392b55"><b>הנכס הוסר</b> – הוא לא מופיע ברשימות ובמשימות. כדי להחזיר: בשורת הסטטוס בוחרים "פעיל".</div>` : ''}
+  <div class="box"><div class="row"><div class="grow"><b>מוצג באתר</b><div class="note">${p.onSite ? 'הנכס מופיע ב-kings-jerusalem.com. כיבוי המתג מוריד אותו מהאתר.' : 'הנכס פנימי בלבד. הדלקת המתג מפרסמת אותו באתר.'}</div>
+   ${p.onSite ? `<div class="sitelink"><a href="${SITE + encodeURIComponent(p.id)}" target="_blank" rel="noopener" dir="ltr">${esc((SITE + p.id).replace('https://www.', ''))}</a><button class="btn sm" data-copylink="${esc(SITE + encodeURIComponent(p.id))}">${ic('copy')}העתקה</button></div>` : ''}</div><label class="sw"><input type="checkbox" data-toggle="onSite" ${p.onSite ? 'checked' : ''} ${ed ? '' : 'disabled'} aria-label="מוצג באתר"><span></span></label></div>
    <div class="row"><div class="grow"><b>סטטוס</b></div><select class="sel" data-field="status" ${ed ? '' : 'disabled'}>${STATUS.map(s => `<option ${p.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
   ${featBox(p)}
   ${portBox(p)}
@@ -157,7 +161,8 @@ function detail(id) {
    <label class="full">הערות (מחיר גמיש, עמלה, זמינות לביקור…)<textarea data-priv="notes">${esc(p.priv?.notes || '')}</textarea></label></div></div>` : `<div class="box private"><h3>פרטי בעל הנכס</h3><p class="note" style="margin:0">גלויים רק ל${esc(o?.name || 'סוכן האחראי')} ולהנהלה. לתיאום ביקור – פנו ל${esc(o?.name || 'סוכן')}.</p></div>`}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn wa" data-a="sendOne" data-id="${esc(p.id)}">${ic('wa')}שליחה ללקוח</button>
    ${p.onSite ? `<a class="btn" href="${SITE + encodeURIComponent(p.id)}" target="_blank" rel="noopener">${ic('globe')}בדף באתר</a><button class="btn" data-copylink="${esc(SITE + encodeURIComponent(p.id))}">${ic('copy')}קישור לנכס</button>` : ''}
-   ${ed ? `<button class="btn" data-a="edit" data-id="${esc(p.id)}">${ic('edit')}עריכה</button>` : ''}</div>
+   ${ed ? `<button class="btn" data-a="edit" data-id="${esc(p.id)}">${ic('edit')}עריכה</button>` : ''}
+   ${(ed || isAdmin()) && p.status !== 'הוסר' ? `<button class="btn q" data-premove="${esc(p.id)}">הנכס לא רלוונטי – הסרה</button>` : ''}</div>
   ${!mine && p.owner ? `<p class="note">הנכס של ${esc(o?.name || '')}. כל סוכן יכול לשלוח אותו ללקוח – כדאי לתאם איתו לפני ביקור.</p>` : ''}</div>`);
   $('#sheet').dataset.pid = id;
   if (ed || isAdmin()) propFeedback(id);
@@ -452,7 +457,9 @@ function importSheet() {
   const picker = 'contacts' in navigator && 'select' in (navigator.contacts || {});
   sheet(`<div class="sh"><h2>ייבוא הלקוחות שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <p class="note" style="margin-top:0">אנשי הקשר נסרקים רק בטלפון שלך. המערכת מציעה את מי שנראה כמו לקוח (לפי מילים כמו קונה, מוכר, דירה, חד׳, מיליון, שם של שכונה), ואת/ה מאשר/ת אחד־אחד. רק מי שאושר נשמר ב-CRM.</p>
-  <label class="btn pri" style="width:100%;justify-content:center;margin:6px 0 4px">${ic('plus')}העלאת קובץ אנשי קשר<input type="file" id="impFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden></label>
+  <label class="btn pri" style="width:100%;justify-content:center;margin:6px 0 4px">📷 צילום רשימה / מספר טלפון<input type="file" id="impShot" accept="image/*" hidden></label>
+  <p class="note" style="margin:0 0 8px">מצלמים דף לקוחות, מחברת, כרטיס ביקור או צילום מסך – המערכת קוראת את השמות והמספרים, ואת/ה מאשר/ת אחד־אחד מי נכנס ללקוחות שלך.</p>
+  <label class="btn" style="width:100%;justify-content:center;margin:6px 0 4px">${ic('plus')}העלאת קובץ אנשי קשר<input type="file" id="impFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden></label>
   <details class="box" style="margin-top:8px"><summary><b>איך מוציאים קובץ אנשי קשר?</b></summary>
    <p><b>אייפון:</b> אפליקציית אנשי הקשר ← "רשימות" (למעלה) ← לחיצה ארוכה על "כל אנשי הקשר" ← ייצוא ← שמירה בקבצים. אחר כך כאן: "העלאת קובץ" ובחירת הקובץ.</p>
    <p><b>אנדרואיד:</b> אפליקציית אנשי הקשר ← תיקון וניהול (בסמסונג: ניהול אנשי קשר) ← ייצוא לקובץ / לאחסון הטלפון.</p>
@@ -774,8 +781,10 @@ async function loginSheet(msg, linkHelp) {
   sheet(`<div class="sh"><h2>כניסה ל-KINGS CRM</h2></div><div class="sb">${msg ? `<div class="banner">${esc(msg)}${linkHelp ? `<div style="margin-top:10px"><a class="btn wa" href="${askLink}" target="_blank" rel="noopener">${ic('wa')}בקשת קישור חדש מרן</a></div>` : ''}</div>` : ''}
    ${linkHelp ? '<p class="note" style="margin:4px 0 10px">מי שכבר קבע סיסמה יכול גם להיכנס כאן:</p>' : ''}
    <form id="lform" class="form"><label class="full">מי את/ה?<select name="key" required><option value="">— בחירת שם —</option>${NAMES.map(n => `<option value="${esc(n.key)}" ${n.key === last ? 'selected' : ''}>${esc(n.full_name)}${n.activated ? '' : ' (עוד לא הופעל)'}</option>`).join('')}</select></label>
+   <input class="pmuser" name="username" autocomplete="username" dir="ltr" tabindex="-1" aria-hidden="true" value="${esc(last ? emailOf(last) : '')}">
    <label class="full">סיסמה<input name="pw" type="password" required autocomplete="current-password" dir="ltr"></label>
    <div class="full"><button class="btn pri" type="submit">כניסה</button></div></form>
+   <p class="note">אחרי כניסה אחת המכשיר נשאר מחובר – לא צריך להקליד סיסמה כל פעם. כשהטלפון מציע לשמור את הסיסמה, כדאי לאשר: אז גם אם תתנתקו, Face ID / טביעת אצבע ימלאו אותה לבד.</p>
    <p class="note">פעם ראשונה? רן שולח לך בוואטסאפ קישור כניסה אישי – לוחצים עליו מהטלפון ונכנסים, בלי סיסמה. המכשיר נשאר מחובר. <a href="${askLink}" target="_blank" rel="noopener">לבקש קישור</a></p>
    ${NAMES.some(n => n.role === 'admin' && !n.activated) ? '<p class="note"><a href="#" data-a="boot">הפעלה ראשונה של חשבון מנהל</a></p>' : ''}</div>`);
 }
@@ -793,7 +802,7 @@ function pwSheet(first, required) {
   PWLOCK = !!required; $('#afBtn').style.display = required ? 'none' : '';
   sheet(`<div class="sh"><h2>${first ? 'נכנסת בהצלחה ✓' : 'סיסמה לכניסה'}</h2>${required ? '' : '<button class="x" data-a="close" aria-label="סגירה">×</button>'}</div><div class="sb">
    ${required ? '<p style="margin-top:0"><b>שלב אחרון: קובעים סיסמה.</b> מעכשיו נכנסים עם השם והסיסמה – מכל מכשיר, בלי לבקש קישור. שכחת סיסמה? רן ישלח קישור חדש.</p>' : first ? '<p style="margin-top:0"><b>כדאי לקבוע עכשיו סיסמה.</b> ככה, אם האפליקציה תתנתק או תיכנס/י ממכשיר אחר, בוחרים את השם ומקלידים את הסיסמה – בלי לבקש קישור חדש.</p>' : '<p class="note" style="margin-top:0">עם סיסמה נכנסים מכל מכשיר: בוחרים את השם ומקלידים את הסיסמה, בלי לבקש קישור.</p>'}
-   <form id="pwform" class="form"><label class="full">סיסמה חדשה (6 תווים לפחות)<input name="pw" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label><label class="full">שוב, לאימות<input name="pw2" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label>
+   <form id="pwform" class="form"><input class="pmuser" name="username" autocomplete="username" dir="ltr" tabindex="-1" aria-hidden="true" value="${esc(emailOf(me))}"><label class="full">סיסמה חדשה (6 תווים לפחות)<input name="pw" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label><label class="full">שוב, לאימות<input name="pw2" type="password" minlength="6" required dir="ltr" autocomplete="new-password"></label>
    <div class="full" style="display:flex;gap:8px"><button class="btn pri" type="submit">שמירת הסיסמה</button>${first && !required ? '<button class="btn" type="button" data-a="close">אחר כך</button>' : ''}</div></form>
    <p class="note">את/ה נשאר/ת מחובר/ת במכשיר הזה גם בלי להקליד סיסמה בכל פעם.</p></div>`);
 }
@@ -1296,9 +1305,9 @@ function puSheet() {
     <label class="full">הערה (לא חובה)<input name="note" placeholder="משהו נוסף שצריך לתקן"></label>
     <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
 }
-async function puResize(file) {
+async function puResize(file, max = 1400) {
   const url = URL.createObjectURL(file); const img = new Image(); img.src = url; await img.decode();
-  const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas');
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
   return c.toDataURL('image/jpeg', 0.86);
 }
@@ -1478,7 +1487,7 @@ function taskRow(t) {
     return `<div class="mrow task"><div class="grow"><b>${esc(t.title)}</b>${t.due < todayISO() ? ` <span class="late">באיחור ${late === 1 ? 'יום' : late + ' ימים'}</span>` : ''}
      <div class="meta">${p ? `<a href="#" data-open="${esc(p.id)}">${esc(p.title)}</a>${p.address ? ' · ' + esc(p.address) : ''}${p.exclUntil ? ' · בלעדיות עד ' + dmy(p.exclUntil) : ''}` : 'נכס שנמחק'}${isAdmin() && t.agent_key !== me ? ' · ' + esc(ag(t.agent_key)?.name || '') : ''}</div>
      ${t.plan === 'excl' ? '<div class="meta">נחתם באפליקציית ההחתמות. להשלים חדרים, מ״ר, קומה ותמונות – ואז אפשר לשלוח ללקוחות ולפרסם באתר.</div>' : ''}
-     <div class="acts">${p ? `<button class="btn sm pri" data-pedit="${esc(p.id)}">${ic('edit')}להשלמת הנכס</button>` : ''}<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button><button class="btn sm q" data-tdo="later" data-tid="${t.id}">מחר</button></div></div></div>`;
+     <div class="acts">${p ? `<button class="btn sm pri" data-pedit="${esc(p.id)}">${ic('edit')}להשלמת הנכס</button>` : ''}<button class="btn sm" data-tdo="done" data-tid="${t.id}">בוצע</button><button class="btn sm q" data-tdo="later" data-tid="${t.id}">מחר</button>${p && (canEdit(p) || isAdmin()) ? `<button class="btn sm q" data-premove="${esc(p.id)}">לא רלוונטי</button>` : ''}</div></div></div>`;
   }
   const c = clients[t.client_id]; const late = daysSince(t.due + 'T00:00:00');
   const act = t.action === 'whatsapp' ? `<button class="btn sm wa" data-tdo="wa" data-tid="${t.id}">${ic('wa')}הודעה</button>`
@@ -1796,6 +1805,15 @@ document.addEventListener('click', async e => {
     if ((t = q('[data-view]'))) { F.view = t.dataset.view; render(); return; }
     if ((t = q('[data-tab]'))) { goTab(t.dataset.tab); return; }
     if ((t = q('[data-mlang]'))) { $('#sheet').dataset.lang = t.dataset.mlang; rebuildMsg(); return; }
+    if ((t = q('[data-premove]'))) {
+      const p = props[t.dataset.premove]; if (!p) return;
+      if (!confirm(`להסיר את "${p.title}"?\nהנכס ייעלם מהרשימות, מהמשימות ומהאתר. אפשר להחזיר אותו בכל רגע (נכסים ← "נכסים שהוסרו").`)) return;
+      const { error } = await sb.from('crm_properties').update({ status: 'הוסר', on_site: false }).eq('id', p.id); if (error) throw error;
+      p.status = 'הוסר'; p.onSite = false;
+      const open = TASKS.filter(x => x.property_id === p.id && x.status === 'open');
+      if (open.length) { await sb.from('crm_tasks').update({ status: 'skipped', done_at: new Date().toISOString() }).in('id', open.map(x => x.id)); open.forEach(x => { x.status = 'skipped'; }); }
+      closeSheet(); render(); toast('הנכס הוסר'); return;
+    }
     if ((t = q('[data-copylink]'))) { navigator.clipboard?.writeText(t.dataset.copylink).then(() => toast('הקישור הועתק – בוואטסאפ יופיע עם תמונה')).catch(() => toast(t.dataset.copylink)); return; }
     if ((t = q('[data-cover]'))) { draft.unshift(draft.splice(+t.dataset.cover, 1)[0]); renderThumbs(); return; }
     if ((t = q('[data-rmph]'))) { draft.splice(+t.dataset.rmph, 1); renderThumbs(); return; }
@@ -1891,6 +1909,16 @@ document.addEventListener('change', async e => {
     if (t.name === 'for' && t.closest('#prform')) { await printSheet($('#prform').dataset.kind, t.value, $('#prform').elements.variant.value); return; }
     if (t.closest?.('#prform')) { prPreview(); return; }
         if (t.id === 'cliSel') { $('#cliPhone').value = clients[t.value]?.phone || ''; rebuildMsg(); }
+    if (t.id === 'impShot' && t.files[0]) {
+      const f = t.files[0]; t.value = ''; toast('קורא את התמונה…');
+      const blob = await (await fetch(await puResize(f, 1800))).blob();
+      const r = await fetch('/api/scan', { method: 'POST', headers: { ...(await authHdr()), 'Content-Type': 'image/jpeg' }, body: blob });
+      const o = await r.json().catch(() => ({}));
+      if (!r.ok) return toast(o.message || 'הקריאה נכשלה');
+      if (!o.contacts?.length) return toast('לא נמצאו מספרי טלפון בתמונה');
+      loadContacts(o.contacts.map(c => ({ name: c.name || '', tels: [c.phone], org: '', title: '', note: c.note || '', cats: '' })), true);
+      return;
+    }
     if (t.id === 'impFile' && t.files[0]) { const f = t.files[0]; if (f.size > 30e6) return toast('הקובץ גדול מדי'); const txt = await f.text(); const list = /BEGIN:VCARD/i.test(txt) ? parseVcf(txt) : parseCsv(txt); if (!list.length) return toast('לא נמצאו אנשי קשר בקובץ'); loadContacts(list); return; }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
     if (t.name === 'hoods' || t.name === 'co' || t.name === 'types' || t.name === 'srcs') t.closest('.chip').classList.toggle('on', t.checked);
@@ -1951,7 +1979,8 @@ document.addEventListener('submit', async e => {
       closeSheet(); render(); window.scrollTo(0, 0); return;
     }
     if (f.id === 'lform') {
-      const key = f.elements.key.value; const n = NAMES.find(x => x.key === key);
+      if (!f.elements.key.value && /@agents\.kings-jerusalem\.com$/.test(f.elements.username.value)) f.elements.key.value = f.elements.username.value.split('@')[0];
+      const key = f.elements.key.value; try { localStorage.setItem('kcrm-last', key); } catch (_) { } const n = NAMES.find(x => x.key === key);
       if (n && !n.activated) return toast('החשבון עוד לא הופעל – בקשו מהמנהל קישור כניסה בוואטסאפ');
       const { error } = await sb.auth.signInWithPassword({ email: emailOf(key), password: f.elements.pw.value });
       if (error) return toast(/invalid/i.test(error.message) ? 'סיסמה שגויה' : error.message);
@@ -2019,3 +2048,7 @@ async function verCheck() {
 verTag().then(t => { VER.tag = t; });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verCheck(); });
 setInterval(() => { if (document.visibilityState === 'visible') verCheck(); }, 600000);
+
+/* login form: name list ↔ hidden username field (for iCloud Keychain / Google Password Manager autofill) */
+document.addEventListener('change', e => { const f = e.target.form; if (f?.id === 'lform' && e.target.name === 'key') f.elements.username.value = e.target.value ? emailOf(e.target.value) : ''; });
+document.addEventListener('input', e => { const f = e.target.form; if (f?.id === 'lform' && e.target.name === 'username') { const k = e.target.value.split('@')[0]; if (NAMES.some(n => n.key === k)) f.elements.key.value = k; } });
