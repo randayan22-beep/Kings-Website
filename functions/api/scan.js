@@ -48,12 +48,6 @@ export async function onRequestPost({ request, env }) {
   if (buf.byteLength > MAX_BYTES) return json({ error: 'big', message: 'התמונה גדולה מדי' }, 413);
   return scan(env, buf, request.headers.get('Content-Type') || 'image/jpeg');
 }
-// TEMPORARY self-test on a fixed sample image (no user input) – removed after checking the models
-export async function onRequestGet({ request, env }) {
-  if (new URL(request.url).searchParams.get('selftest') !== '1') return json({ error: 'method' }, 405);
-  const r = await env.ASSETS.fetch(new URL('/crm/img/scan-selftest.jpg', request.url));
-  return scan(env, await r.arrayBuffer(), 'image/jpeg');
-}
 async function scan(env, buf, type) {
   const url = `data:${type};base64,${b64(buf)}`;
   let last = '';
