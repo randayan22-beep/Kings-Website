@@ -576,11 +576,13 @@ const CRM_KEY='sb_publishable_j7O4b-RIekwYLY_FWaIx9g_BN3jLSCY';
 const AGENT_OF={ran:'695efbbc3c9b47c09b7cd9c2',yehonatan:'695efbbc3c9b47c09b7cd9c1',israel:'695f10cc0935ff1e57aabcc0',refael:'695efbbc3c9b47c09b7cd9c3',tova:'6964d579ca3d22aed51dfe3e',david:'6964d43ee5ed28436b526e9e',zakaria:'6964d49a7ff50bcd8f26213d',eliyahu:'6978a1f9f8b438436657036b',shimon:'wa-shimon-abitbul'};
 function mergeLive(json,rows){const J=new Map(json.map(p=>[p.id,p]));
   const slugOf=h=>Object.keys(HOODS).find(k=>HOODS[k][0]===h)||'';const typeOf=t=>Object.keys(TYPES).find(k=>TYPES[k][0]===t)||'apartment';
-  return rows.map(r=>{const base=J.get(r.id),site=r.site||{};const imgs=(r.photos||[]).length?r.photos:(base?.images||[]);
+  /* a photo tagged in site.photo_lang (e.g. a Hebrew floor plan) shows only in that language */
+  const byLang=(o,pl)=>{if(!pl||!Object.keys(pl).length)return o;const all=o.images;Object.defineProperty(o,'images',{get:()=>all.filter(s=>!pl[s]||pl[s]===lang),enumerable:true,configurable:true});return o};
+  return rows.map(r=>byLang(((r)=>{const base=J.get(r.id),site=r.site||{};const imgs=(r.photos||[]).length?r.photos:(base?.images||[]);
     if(base)return{...base,price:r.price??base.price,sqm:r.sqm??base.sqm,sqm_out:r.sqm_out??null,rooms:r.rooms??null,exclusive:!!r.exclusive,images:imgs,home:site.home!==false};
     return{id:r.id,_new:true,title_he:r.title,title_en:site.title_en||r.title,neighborhood:site.neighborhood||slugOf(r.hood),property_type:site.property_type||typeOf(r.type),purpose:r.deal==='השכרה'?'rent':'sale',
       price:r.price,sqm:r.sqm,sqm_out:r.sqm_out??null,rooms:r.rooms,home:site.home!==false,bedrooms:site.bedrooms??(r.rooms?Math.max(1,Math.floor(r.rooms)-1):null),floor:r.floor,total_floors:r.total_floors,exclusive:!!r.exclusive,agent_id:site.agent_id||AGENT_OF[r.owner_key]||'',
-      amenities:site.amenities||[],description_he:r.description||'',description_en:site.description_en||r.description||'',images:imgs,collage:false}})}
+      amenities:site.amenities||[],description_he:r.description||'',description_en:site.description_en||r.description||'',images:imgs,collage:false}})(r),(r.site||{}).photo_lang))}
 const live=fetch(CRM_API,{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
 /* details agents updated themselves in the CRM (email, phone, English name) override data/agents.json */
 const team=fetch(CRM_API.split('/rest/')[0]+'/rest/v1/rpc/site_team_live',{headers:{apikey:CRM_KEY,Authorization:'Bearer '+CRM_KEY}}).then(r=>r.ok?r.json():null).catch(()=>null);
