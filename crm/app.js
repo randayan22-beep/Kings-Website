@@ -220,6 +220,8 @@ const TYPE_EN = { 'דירה': 'apartment', 'פנטהאוז': 'penthouse', 'דו�
 const hoodEn = h => HOOD_EN[h] || h || '';
 const priceEn = n => n ? '₪' + Number(n).toLocaleString('en-US') : 'price on request';
 const hasHeb = s => /[א-ת]/.test(s || '');
+/* photos for a client message: a photo tagged for one language (site.photo_lang, e.g. a Hebrew floor plan) goes only with that language */
+const photosFor = (p, l) => (p?.photos || []).filter(s => { const x = p.site?.photo_lang?.[s]; return !x || x === l; });
 const signOff = lang => { const a = ag(me); return lang === 'en' ? `${a?.nameEn ? a.nameEn + ' | ' : ''}KINGS Jerusalem Luxury Real Estate` : `${a ? a.name + ' | ' : ''}KINGS Jerusalem`; };
 const factsEn = x => `${x.rooms ? x.rooms + '-room ' : ''}${TYPE_EN[x.type] || 'apartment'}${x.hood ? ' in ' + hoodEn(x.hood) : ''}`;
 const langBar = l => `<div style="display:flex;gap:6px;align-items:center;margin:0 0 10px"><span class="note" style="margin:0">שפת ההודעה:</span><button class="chip ${l === 'he' ? 'on' : ''}" data-mlang="he">עברית</button><button class="chip ${l === 'en' ? 'on' : ''}" data-mlang="en">English</button></div>`;
@@ -227,6 +229,12 @@ const langBar = l => `<div style="display:flex;gap:6px;align-items:center;margin
 /* ---------- send office properties ---------- */
 function msgFor(ids, client, lang = 'he') {
   const ps = ids.map(i => props[i]).filter(Boolean);
+  /* one property with a saved client message in this language: send that text as written */
+  const cm = ps.length === 1 && ps[0].listing?.[lang === 'en' ? 'msgEn' : 'msgHe'];
+  if (cm) {
+    const hi = lang === 'en' ? (client?.name && !hasHeb(client.name) ? `Hello ${client.name.split(' ')[0]},` : 'Hello,') : (client?.name ? `שלום ${client.name.split(' ')[0]},` : 'שלום,');
+    return `${hi}\n\n${cm}${ps[0].onSite ? '\n' + SITE + ps[0].id + (lang === 'en' ? '?lang=en' : '') : ''}`;
+  }
   if (lang === 'en') {
     const hi = client?.name && !hasHeb(client.name) ? `Hello ${client.name.split(' ')[0]},\n` : 'Hello,\n';
     const body = ps.map((p, i) => `${ps.length > 1 ? (i + 1) + '. ' : ''}${p.site?.title_en || factsEn(p)}\n${[p.site?.title_en ? hoodEn(p.hood) : '', p.site?.title_en && p.rooms && p.rooms + ' rooms', sqmEn(p), priceEn(p.price)].filter(Boolean).join(' · ')}${p.exclusive ? ' · exclusive to KINGS' : ''}${p.onSite ? '\n' + SITE + p.id + '?lang=en' : ''}`).join('\n\n');
@@ -245,7 +253,8 @@ function sendSheet(ids, clientId) {
   <label>או מספר וואטסאפ<input id="cliPhone" type="tel" dir="ltr" placeholder="05X-XXXXXXX" value="${esc(c?.phone || '')}"></label>
   <div class="full">${langBar('he')}<label>ההודעה (אפשר לערוך)<textarea id="msg" dir="rtl" style="min-height:240px">${esc(msgFor(ids, c))}</textarea></label></div></div>
   <p class="note">מה לא נשלח: טלפון בעל הנכס, הערות פנימיות ומחירי סגירה.</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn wa" data-a="openWa">${ic('wa')}פתיחה בוואטסאפ</button>${navigator.share ? `<button class="btn" data-a="shareImgs">${ic('cam')}שיתוף עם תמונות</button>` : ''}<button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
+  ${ids.length === 1 && navigator.share ? `<p class="note">"וואטסאפ עם התמונות" שולח את כל תמונות הנכס בשפה שנבחרה, עם הטקסט. אם הטקסט לא הופיע ליד התמונות – הוא כבר מועתק, מדביקים אותו בשיחה.</p>` : ''}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${navigator.share ? `<button class="btn wa" data-a="shareImgs">${ic('cam')}${ids.length === 1 ? 'וואטסאפ עם התמונות והטקסט' : 'שיתוף עם תמונות'}</button>` : ''}<button class="btn ${navigator.share ? '' : 'wa'}" data-a="openWa">${ic('wa')}${navigator.share ? 'טקסט בלבד בוואטסאפ' : 'פתיחה בוואטסאפ'}</button><button class="btn" data-a="copyMsg">${ic('copy')}העתקה</button></div></div>`);
   const s = $('#sheet'); s.dataset.ids = ids.join(','); s.dataset.kind = 'office'; s.dataset.lang = 'he';
 }
 
@@ -276,6 +285,8 @@ function editSheet(id, prefill) {
    <label class="chk full"><input type="checkbox" name="home" ${p.home !== false ? 'checked' : ''}>גם בעמוד הבית של האתר (רק כשהתמונה הראשונה יפה ואיכותית)</label>
    <fieldset class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend style="font-size:13px;color:var(--mute)">סוכנים שותפים (יכולים לערוך)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${A.filter(a => a.id !== p.owner).map(a => `<label class="chip ${p.co?.includes(a.id) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="co" value="${a.id}" ${p.co?.includes(a.id) ? 'checked' : ''} hidden>${esc(a.name)}</label>`).join('')}</div></fieldset>
    <label class="full">תיאור<textarea name="desc">${esc(p.desc || '')}</textarea></label>
+   <label class="full">נוסח לשליחה ללקוח – עברית <small>(אם ממלאים, הוא נשלח ב"שליחה ללקוח" במקום ההודעה האוטומטית)</small><textarea name="msgHe" rows="6">${esc(p.listing?.msgHe || '')}</textarea></label>
+   <label class="full">נוסח לשליחה ללקוח – English<textarea name="msgEn" dir="ltr" rows="6">${esc(p.listing?.msgEn || '')}</textarea></label>
    ${portFields(p)}
    <label class="full vpriv" hidden>מידע פנימי מההקלטה – יישמר בפרטי בעל הנכס (לא מתפרסם)<textarea name="privNotes"></textarea></label>
    <div class="full"><div class="thumbs" id="thumbs"></div><label class="btn" style="margin-top:8px;width:fit-content">${ic('cam')}הוספת תמונות<input type="file" id="photoIn" accept="image/*" multiple hidden></label><p class="note">התמונה הראשונה היא תמונת השער באתר. לחיצה על ★ הופכת תמונה לתמונת השער. התמונות מוקטנות אוטומטית ונשמרות באחסון של המשרד.</p></div>
@@ -686,8 +697,10 @@ function marketSendSheet(ids, cid) {
   const s = $('#sheet'); s.dataset.ids = ms.map(m => m.id).join(','); s.dataset.kind = 'market'; s.dataset.lang = 'he';
 }
 async function shareWithImages() {
-  const s = $('#sheet'); const ids = s.dataset.ids.split(','); const text = $('#msg').value;
-  const urls = s.dataset.kind === 'mixed' ? mixedItems().map(x => x.k === 'm' ? x.p.thumb : purl(x.p.photos?.[0])).filter(Boolean) : s.dataset.kind === 'market' ? ids.map(id => MKT.find(m => m.id === id)?.thumb).filter(Boolean) : ids.map(id => purl(props[id]?.photos?.[0])).filter(Boolean);
+  const s = $('#sheet'); const ids = s.dataset.ids.split(','); const text = $('#msg').value; const l = s.dataset.lang || 'he';
+  try { await navigator.clipboard.writeText(text); } catch (_) { } /* some WhatsApp versions drop the text next to images – then it's ready to paste */
+  const urls = s.dataset.kind === 'mixed' ? mixedItems().map(x => x.k === 'm' ? x.p.thumb : purl(photosFor(x.p, l)[0])).filter(Boolean) : s.dataset.kind === 'market' ? ids.map(id => MKT.find(m => m.id === id)?.thumb).filter(Boolean)
+    : ids.length === 1 ? photosFor(props[ids[0]], l).map(purl).filter(Boolean) : ids.map(id => purl(photosFor(props[id], l)[0])).filter(Boolean);
   toast('מכין תמונות…');
   const files = [];
   for (const [i, u] of urls.slice(0, 10).entries()) { try { const b = await fetch(u).then(r => r.ok ? r.blob() : null); if (b) files.push(new File([b], `nekes-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })); } catch (_) { } }
@@ -2009,6 +2022,7 @@ document.addEventListener('submit', async e => {
         if (error) throw error; photos.push('sb:' + path);
       }
       const p = { ...old, id, title: d.title, deal: d.deal, type: d.type, hood: d.hood, address: d.address, price: +String(d.price).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, sqm: +d.sqm || null, sqmOut: +d.sqmOut || null, floor: d.floor === '' ? null : +d.floor, owner: isAdmin() ? d.owner : (old.owner || me), co: new FormData(f).getAll('co'), exclUntil: d.exclUntil || null, exclusive: !!f.elements.exclusive.checked, onSite: !!f.elements.onSite.checked, home: !!f.elements.home.checked, desc: d.desc, ...portRead(d, old), photos, status: old.status || 'פעיל', source: old.source || (s.dataset.inbox ? 'וואטסאפ' : 'CRM') };
+      p.listing = { ...(p.listing || old.listing || {}), msgHe: (d.msgHe || '').trim(), msgEn: (d.msgEn || '').trim() };
       await saveProp(p);
       if (d.privNotes?.trim()) { const pv = props[id].priv || old.priv || {}; await savePriv(id, { ...pv, notes: [pv.notes, d.privNotes.trim()].filter(Boolean).join('\n') }); }
       if (s.dataset.inbox) await decideInbox(s.dataset.inbox, 'imported', id);
