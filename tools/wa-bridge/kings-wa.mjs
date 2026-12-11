@@ -8018,7 +8018,7 @@ var require_multistream = __commonJS({
 var require_pino = __commonJS({
   "node_modules/pino/pino.js"(exports, module) {
     "use strict";
-    var os = __require("node:os");
+    var os2 = __require("node:os");
     var stdSerializers = require_pino_std_serializers();
     var caller = require_caller();
     var redaction = require_redaction();
@@ -8065,7 +8065,7 @@ var require_pino = __commonJS({
     } = symbols;
     var { epochTime, nullTime } = time;
     var { pid } = process;
-    var hostname = os.hostname();
+    var hostname = os2.hostname();
     var defaultErrorSerializer = stdSerializers.err;
     var defaultOptions = {
       level: "info",
@@ -179081,9 +179081,9 @@ var BROWSER_TO_COMPANION_WEB_CLIENT = {
   Opera: CompanionWebClientType.OPERA,
   Safari: CompanionWebClientType.SAFARI
 };
-var getCompanionWebClientType = ([os, browserName]) => {
+var getCompanionWebClientType = ([os2, browserName]) => {
   if (browserName === "Desktop") {
-    return os === "Windows" ? CompanionWebClientType.UWP : CompanionWebClientType.ELECTRON;
+    return os2 === "Windows" ? CompanionWebClientType.UWP : CompanionWebClientType.ELECTRON;
   }
   return BROWSER_TO_COMPANION_WEB_CLIENT[browserName] || CompanionWebClientType.OTHER_WEB_CLIENT;
 };
@@ -190642,8 +190642,9 @@ var lib_default = Socket_default;
 // src/index.js
 var import_pino2 = __toESM(require_pino());
 import fs6 from "node:fs";
+import os from "node:os";
 import path from "node:path";
-var TAG = "KINGS_WA_VERSION=1.1.0";
+var TAG = "KINGS_WA_VERSION=1.2.0";
 var VERSION = TAG.split("=")[1];
 var BASE = "https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge";
 var DIR = process.env.KINGS_WA_DIR || process.cwd();
@@ -190800,18 +190801,81 @@ async function waVersion() {
   }
   return WAV;
 }
+var COMBO = null;
+function baileysLogger(tag) {
+  let n = 0;
+  return (0, import_pino2.default)({ level: "debug" }, { write: (line) => {
+    if (n++ > 25) return;
+    try {
+      const o = JSON.parse(line);
+      log("  \xB7", tag, (o.msg || "") + (o.err ? " " + (o.err.message || "") : "") + (o.attrs ? " " + JSON.stringify(o.attrs).slice(0, 160) : ""));
+    } catch (_) {
+    }
+  } });
+}
+async function probeOne(c) {
+  const dir = fs6.mkdtempSync(path.join(os.tmpdir(), "kwa-"));
+  try {
+    const { state: auth } = await useMultiFileAuthState(dir);
+    const sock = lib_default({ auth, logger: baileysLogger(c.name), ...c.version ? { version: c.version } : {}, browser: c.browser, markOnlineOnConnect: false, syncFullHistory: false });
+    const r = await new Promise((res) => {
+      const t = setTimeout(() => res("timeout"), 2e4);
+      sock.ev.on("connection.update", (u) => {
+        if (u.qr) {
+          clearTimeout(t);
+          res("ok");
+        }
+        if (u.connection === "close") {
+          clearTimeout(t);
+          res("closed " + (u.lastDisconnect?.error?.output?.statusCode || "") + " " + (u.lastDisconnect?.error?.message || ""));
+        }
+      });
+    });
+    try {
+      sock.end(void 0);
+    } catch (_) {
+    }
+    return r;
+  } finally {
+    try {
+      fs6.rmSync(dir, { recursive: true, force: true });
+    } catch (_) {
+    }
+  }
+}
+async function probe() {
+  if (COMBO) return COMBO;
+  const fetched = await waVersion();
+  const tries = [
+    { name: "chrome+latest", version: fetched, browser: Browsers.macOS("Chrome") },
+    { name: "chrome+builtin", version: null, browser: Browsers.macOS("Chrome") },
+    { name: "desktop+latest", version: fetched, browser: Browsers.macOS("Desktop") },
+    { name: "ubuntu+latest", version: fetched, browser: Browsers.ubuntu("Chrome") },
+    { name: "windows+builtin", version: null, browser: Browsers.windows("Chrome") }
+  ];
+  for (const c of tries) {
+    const r = await probeOne(c).catch((e) => "error " + e.message);
+    log("probe", c.name, "\u2192", r);
+    if (r === "ok") {
+      COMBO = c;
+      return c;
+    }
+  }
+  return null;
+}
 async function start(agent) {
   const s = state(agent);
   if (s.sock) return s;
   s.stopping = false;
   const { state: auth, saveCreds } = await useMultiFileAuthState(path.join(s.dir, "auth"));
-  const version2 = await waVersion();
+  const combo = await probe();
+  if (!combo) log("no working connection settings found \u2013 trying defaults");
+  const version2 = combo ? combo.version : await waVersion();
   const sock = lib_default({
     auth,
-    logger: silent,
+    logger: s.debug ? baileysLogger(agent) : silent,
     ...version2 ? { version: version2 } : {},
-    browser: Browsers.macOS("Desktop"),
-    // desktop-type link → WhatsApp sends the longer chat list
+    browser: combo ? combo.browser : Browsers.macOS("Chrome"),
     markOnlineOnConnect: false,
     // the agent's phone keeps getting notifications
     syncFullHistory: true,
@@ -190882,6 +190946,8 @@ async function start(agent) {
         } catch (_) {
         }
         s.fails = s.codeAsked ? 0 : (s.fails || 0) + 1;
+        s.debug = true;
+        COMBO = null;
         if (s.fails >= 4) {
           await jobDone(s.pairJob, "error", { msg: "connect failed " + code });
           await link(agent, { status: "error", pairing_code: null, error: `\u05D4\u05DE\u05D7\u05E9\u05D1 \u05D1\u05DE\u05E9\u05E8\u05D3 \u05DC\u05D0 \u05DE\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05EA\u05D7\u05D1\u05E8 \u05DC\u05D5\u05D5\u05D0\u05D8\u05E1\u05D0\u05E4 (\u05E7\u05D5\u05D3 ${code || "?"}). \u05E8\u05DF \u05DE\u05D8\u05E4\u05DC \u05D1\u05D6\u05D4.` });
@@ -191062,6 +191128,7 @@ async function selfUpdate(want) {
 async function main() {
   log(`Kings WhatsApp bridge ${VERSION} \xB7 node ${process.version} \xB7 ${process.platform}/${process.arch}`);
   for (const d of fs6.readdirSync(DATA)) if (isPaired(path.join(DATA, d))) start(d).catch((e) => log("start", d, e.message));
+  probe().then((c) => log("probe result", c ? c.name : "NONE")).catch((e) => log("probe failed", e.message));
   let lastAuto = 0;
   for (; ; ) {
     try {

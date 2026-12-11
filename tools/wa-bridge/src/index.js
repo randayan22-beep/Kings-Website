@@ -6,9 +6,10 @@
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } from 'baileys';
 import pino from 'pino';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-const TAG = 'KINGS_WA_VERSION=1.1.0'; // the self-update checks this exact text in a downloaded bundle
+const TAG = 'KINGS_WA_VERSION=1.2.0'; // the self-update checks this exact text in a downloaded bundle
 const VERSION = TAG.split('=')[1];
 const BASE = 'https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge';
 const DIR = process.env.KINGS_WA_DIR || process.cwd();
@@ -109,15 +110,56 @@ async function waVersion() {
   } catch (e) { log('wa web version error', e.message); }
   return WAV;
 }
+let COMBO = null; // { version, browser, name } that WhatsApp accepted
+function baileysLogger(tag) {
+  let n = 0;
+  return pino({ level: 'debug' }, { write: line => { if (n++ > 25) return; try { const o = JSON.parse(line); log('  ·', tag, (o.msg || '') + (o.err ? ' ' + (o.err.message || '') : '') + (o.attrs ? ' ' + JSON.stringify(o.attrs).slice(0, 160) : '')); } catch (_) { } } });
+}
+async function probeOne(c) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kwa-'));
+  try {
+    const { state: auth } = await useMultiFileAuthState(dir);
+    const sock = makeWASocket({ auth, logger: baileysLogger(c.name), ...(c.version ? { version: c.version } : {}), browser: c.browser, markOnlineOnConnect: false, syncFullHistory: false });
+    const r = await new Promise(res => {
+      const t = setTimeout(() => res('timeout'), 20e3);
+      sock.ev.on('connection.update', u => {
+        if (u.qr) { clearTimeout(t); res('ok'); }
+        if (u.connection === 'close') { clearTimeout(t); res('closed ' + (u.lastDisconnect?.error?.output?.statusCode || '') + ' ' + (u.lastDisconnect?.error?.message || '')); }
+      });
+    });
+    try { sock.end(undefined); } catch (_) { }
+    return r;
+  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { } }
+}
+async function probe() {
+  if (COMBO) return COMBO;
+  const fetched = await waVersion();
+  const tries = [
+    { name: 'chrome+latest', version: fetched, browser: Browsers.macOS('Chrome') },
+    { name: 'chrome+builtin', version: null, browser: Browsers.macOS('Chrome') },
+    { name: 'desktop+latest', version: fetched, browser: Browsers.macOS('Desktop') },
+    { name: 'ubuntu+latest', version: fetched, browser: Browsers.ubuntu('Chrome') },
+    { name: 'windows+builtin', version: null, browser: Browsers.windows('Chrome') }
+  ];
+  for (const c of tries) {
+    const r = await probeOne(c).catch(e => 'error ' + e.message);
+    log('probe', c.name, '→', r);
+    if (r === 'ok') { COMBO = c; return c; }
+  }
+  return null;
+}
+
 async function start(agent) {
   const s = state(agent);
   if (s.sock) return s;
   s.stopping = false;
   const { state: auth, saveCreds } = await useMultiFileAuthState(path.join(s.dir, 'auth'));
-  const version = await waVersion();
+  const combo = await probe();
+  if (!combo) log('no working connection settings found – trying defaults');
+  const version = combo ? combo.version : await waVersion();
   const sock = makeWASocket({
-    auth, logger: silent, ...(version ? { version } : {}),
-    browser: Browsers.macOS('Desktop'),   // desktop-type link → WhatsApp sends the longer chat list
+    auth, logger: s.debug ? baileysLogger(agent) : silent, ...(version ? { version } : {}),
+    browser: combo ? combo.browser : Browsers.macOS('Chrome'),
     markOnlineOnConnect: false,           // the agent's phone keeps getting notifications
     syncFullHistory: true, shouldSyncHistoryMessage: () => true,
     generateHighQualityLinkPreview: false, emitOwnEvents: false
@@ -168,7 +210,7 @@ async function start(agent) {
         }
         // the code expired before it was typed (or the connection failed): start clean and show a fresh code
         try { fs.rmSync(path.join(s.dir, 'auth'), { recursive: true, force: true }); } catch (_) {}
-        s.fails = s.codeAsked ? 0 : (s.fails || 0) + 1;
+        s.fails = s.codeAsked ? 0 : (s.fails || 0) + 1; s.debug = true; COMBO = null;
         if (s.fails >= 4) {
           await jobDone(s.pairJob, 'error', { msg: 'connect failed ' + code });
           await link(agent, { status: 'error', pairing_code: null, error: `המחשב במשרד לא מצליח להתחבר לוואטסאפ (קוד ${code || '?'}). רן מטפל בזה.` });
@@ -291,6 +333,7 @@ async function main() {
   log(`Kings WhatsApp bridge ${VERSION} · node ${process.version} · ${process.platform}/${process.arch}`);
   // reconnect every agent that was already linked
   for (const d of fs.readdirSync(DATA)) if (isPaired(path.join(DATA, d))) start(d).catch(e => log('start', d, e.message));
+  probe().then(c => log('probe result', c ? c.name : 'NONE')).catch(e => log('probe failed', e.message));
   let lastAuto = 0;
   for (;;) {
     try {
