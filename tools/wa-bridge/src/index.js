@@ -8,7 +8,9 @@ import pino from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = '1.0.0';
+const TAG = 'KINGS_WA_VERSION=1.1.0'; // the self-update checks this exact text in a downloaded bundle
+const VERSION = TAG.split('=')[1];
+const BASE = 'https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge';
 const DIR = process.env.KINGS_WA_DIR || process.cwd();
 const DATA = path.join(DIR, 'data');
 const SB = 'https://fqnvnaprmoujmxlizhva.supabase.co';
@@ -17,7 +19,8 @@ const TOKEN = (process.env.KINGS_WA_TOKEN || fs.readFileSync(path.join(DIR, 'tok
 const PAIR_TIMEOUT = 6 * 60e3;      // a pairing code nobody entered expires
 const AUTO_PUSH_FOR = 30 * 60e3;    // right after linking, push the first history sync without waiting for a button
 const silent = pino({ level: 'silent' });
-const log = (...a) => console.log(new Date().toISOString(), ...a);
+const LOG = []; let logDirty = true;
+const log = (...a) => { const line = new Date().toISOString() + ' ' + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); console.log(line); LOG.push(line); if (LOG.length > 120) LOG.shift(); logDirty = true; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(DATA, { recursive: true });
 
@@ -99,7 +102,11 @@ async function addChat(s, ch) {
 let WAV = null;
 async function waVersion() {
   if (WAV) return WAV;
-  try { const r = await fetchLatestWaWebVersion({}); if (r?.version) WAV = r.version; } catch (_) {}
+  try {
+    const r = await Promise.race([fetchLatestWaWebVersion({}), sleep(10e3).then(() => null)]);
+    if (r?.version) { WAV = r.version; log('wa web version', r.version.join('.'), r.isLatest === false ? '(fallback)' : ''); }
+    else log('wa web version: lookup failed, using built-in');
+  } catch (e) { log('wa web version error', e.message); }
   return WAV;
 }
 async function start(agent) {
@@ -119,10 +126,14 @@ async function start(agent) {
   const paired = () => !!auth.creds.account; // set by WhatsApp on pair-success
   sock.ev.on('creds.update', saveCreds);
 
+  log('connecting', agent, paired() ? '(linked)' : '(new link)');
   sock.ev.on('connection.update', async u => {
+    if (u.connection === 'connecting') log('ws connecting', agent);
+    if (u.qr && !s.qrSeen) { s.qrSeen = true; log('qr ref received', agent); }
     if (u.qr && s.pairPhone && !paired() && !s.codeAsked) {
       s.codeAsked = true;
       try {
+        log('requesting pairing code', agent);
         const code = await sock.requestPairingCode(s.pairPhone);
         const nice = code.length === 8 ? code.slice(0, 4) + '-' + code.slice(4) : code;
         log('pairing code ready', agent);
@@ -143,8 +154,8 @@ async function start(agent) {
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
-      s.sock = null; s.ready = false;
-      log('closed', agent, code);
+      s.sock = null; s.ready = false; s.qrSeen = false;
+      log('closed', agent, code, u.lastDisconnect?.error?.message || '');
       if (s.stopping) return;
       if (code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden) return wipe(s, 'unlinked');
       if (!paired()) {
@@ -155,8 +166,15 @@ async function start(agent) {
           s.pairJob = null; s.pairPhone = null;
           return wipe(s, null);
         }
-        // the code expired before it was typed: start clean and show a fresh code
+        // the code expired before it was typed (or the connection failed): start clean and show a fresh code
         try { fs.rmSync(path.join(s.dir, 'auth'), { recursive: true, force: true }); } catch (_) {}
+        s.fails = s.codeAsked ? 0 : (s.fails || 0) + 1;
+        if (s.fails >= 4) {
+          await jobDone(s.pairJob, 'error', { msg: 'connect failed ' + code });
+          await link(agent, { status: 'error', pairing_code: null, error: `המחשב במשרד לא מצליח להתחבר לוואטסאפ (קוד ${code || '?'}). רן מטפל בזה.` });
+          s.pairJob = null; s.pairPhone = null; s.fails = 0;
+          return wipe(s, null);
+        }
         s.codeAsked = false;
         setTimeout(() => start(agent).catch(e => log('restart', agent, e.message)), 1500);
         return;
@@ -219,7 +237,8 @@ async function runJob(j) {
       const old = S.get(agent); if (old) { stop(old, true); S.delete(agent); }
       try { fs.rmSync(path.join(dirOf(agent), 'auth'), { recursive: true, force: true }); } catch (_) {}
       const s = state(agent);
-      Object.assign(s, { pairPhone: String(j.phone || '').replace(/\D/g, ''), pairJob: j.id, pairAt: Date.now(), codeAsked: false });
+      Object.assign(s, { pairPhone: String(j.phone || '').replace(/\D/g, ''), pairJob: j.id, pairAt: Date.now(), codeAsked: false, fails: 0 });
+      log('pair requested', agent);
       await start(agent);
       return; // finished from connection.update
     }
@@ -248,15 +267,36 @@ async function runJob(j) {
   }
 }
 
+/* ---------- self-update: download the new bundle, check it, swap it in and exit (launchd starts it again) ---------- */
+let updTried = '';
+async function selfUpdate(want) {
+  if (updTried === want) return; updTried = want;
+  try {
+    const get = async f => { const r = await fetch(`${BASE}/${f}?v=${want}`); if (!r.ok) throw new Error(f + ' ' + r.status); return Buffer.from(await r.arrayBuffer()); };
+    const js = await get('kings-wa.mjs');
+    if (!js.includes(`KINGS_WA_VERSION=${want}`)) throw new Error('downloaded file is not version ' + want);
+    for (const w of ['simd.wasm', 'nosimd.wasm']) { const b = await get('wasm/' + w); fs.writeFileSync(path.join(DIR, 'wasm', w + '.new'), b); }
+    fs.writeFileSync(path.join(DIR, 'kings-wa.mjs.new'), js);
+    for (const w of ['simd.wasm', 'nosimd.wasm']) fs.renameSync(path.join(DIR, 'wasm', w + '.new'), path.join(DIR, 'wasm', w));
+    fs.renameSync(path.join(DIR, 'kings-wa.mjs.new'), path.join(DIR, 'kings-wa.mjs'));
+    log('updated to', want, '– restarting');
+    await rpc('wa_svc_poll', { p_token: TOKEN, p_version: VERSION, p_log: LOG.join('\n') }).catch(() => { });
+    for (const s of S.values()) { s.stopping = true; try { s.sock?.end?.(undefined); } catch (_) { } }
+    setTimeout(() => process.exit(0), 1500);
+  } catch (e) { log('update failed', e.message); }
+}
+
 /* ---------- main loop ---------- */
 async function main() {
-  log(`Kings WhatsApp bridge ${VERSION} · ${DIR}`);
+  log(`Kings WhatsApp bridge ${VERSION} · node ${process.version} · ${process.platform}/${process.arch}`);
   // reconnect every agent that was already linked
   for (const d of fs.readdirSync(DATA)) if (isPaired(path.join(DATA, d))) start(d).catch(e => log('start', d, e.message));
   let lastAuto = 0;
   for (;;) {
     try {
-      const r = await rpc('wa_svc_poll', { p_token: TOKEN, p_version: VERSION });
+      const r = await rpc('wa_svc_poll', { p_token: TOKEN, p_version: VERSION, p_log: logDirty ? LOG.join('\n') : null });
+      logDirty = false;
+      if (r?.want && r.want !== VERSION) await selfUpdate(r.want);
       if (!main.ok) { main.ok = true; log('connected to CRM ✓'); }
       for (const j of r?.jobs || []) { log('job', j.id, j.kind, j.agent); runJob(j); }
       if (Date.now() - lastAuto > 60e3) {
