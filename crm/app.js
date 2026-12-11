@@ -84,7 +84,7 @@ async function loadAll() {
   MKT = mk.data.map(m => ({ ...m, src: m.source, seen: m.last_seen, first: m.first_seen }));
   INBOX = ib.data;
   SIGN = sg.error ? [] : (sg.data || []);
-  await Promise.all([loadToday(), prLoad(), portLoad(), isAdmin() ? afLoad() : null, isAdmin() ? puLoad() : null]);
+  await Promise.all([loadToday(), prLoad(), portLoad(), waLoad().catch(() => null), isAdmin() ? afLoad() : null, isAdmin() ? puLoad() : null]);
   loadedAt = Date.now();
   signThumbs();
 }
@@ -366,7 +366,8 @@ function viewClients() {
   const phones = new Set(mine.map(c => String(c.phone || '').replace(/\D/g, '').slice(-9)));
   const fresh = MKT.filter(m => isNew(m, 7));
   const sign = SIGN.filter(s => !phones.has(String(s.client_phone || '').replace(/\D/g, '').slice(-9)));
-  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn imp" data-a="import">${ic('phone')}ייבוא</button><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
+  return `<div class="tools"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="חיפוש לקוח: שם, טלפון, שכונה…" value="${esc(CF.q)}"></label><button class="btn imp" data-a="import">${ic('phone')}ייבוא</button><span class="wagrp"><button class="btn imp wab" data-a="waOpen" title="סנכרון לקוחות מהוואטסאפ">${ic('wa')}<span>וואטסאפ</span></button><button class="qh" data-a="waHelp" aria-label="איך עובד סנכרון הוואטסאפ?">?</button></span><button class="btn pri" data-a="addClient">${ic('plus')}<span>לקוח חדש</span></button></div>
+  ${waPending() ? `<button class="strip gold" data-a="waReview"><span><b>${ic('wa')} אנשי קשר מהוואטסאפ</b> מחכים לבדיקה – את/ה מאשר/ת מי לקוח</span><span>›</span></button>` : ''}
   ${mine.filter(c => c.agent === me).length < 5 ? `<button class="strip gold" data-a="import"><span><b>ייבוא הלקוחות שלי</b> מאנשי הקשר בטלפון – המערכת מציעה, את/ה מאשר/ת</span><span>›</span></button>` : ''}
   ${sign.length ? `<details class="strip-d"><summary><span><b>${sign.length}</b> מתעניינים מאפליקציית ההחתמות עוד לא ברשימה</span><span class="chev">›</span></summary><div class="rows">
    ${sign.slice(0, 60).map((s, i) => `<div class="mrow"><div class="grow"><b>${esc(s.client_name)}</b> <span class="meta">${esc(dmy(s.created_at))}${isAdmin() ? ' · ' + esc(s.agent) : ''}</span><div class="meta">${[s.addr, s.prop_price && money(s.prop_price)].filter(Boolean).map(esc).join(' · ')}</div></div><button class="btn sm" data-signadd="${i}">${ic('plus')}הוספה</button></div>`).join('')}</div></details>` : ''}
@@ -449,7 +450,7 @@ function parseCsv(txt) {
   const g = (r, is) => is.map(i => r[i] || '').filter(Boolean).join(' ').trim();
   return rows.filter(r => r.some(Boolean)).map(r => ({ name: g(r, nm) || [g(r, first), g(r, last)].filter(Boolean).join(' '), tels: tel.flatMap(i => String(r[i] || '').split(':::')).map(s => s.trim()).filter(Boolean), org: g(r, org), title: '', note: g(r, note), cats: g(r, cats).replace(/\* ?myContacts|:::/g, ' ') }));
 }
-function loadContacts(list, picked = false) {
+function loadContacts(list, picked = false, wa = false) {
   const have = new Set(Object.values(clients).map(c => telKey(c.phone)).filter(Boolean)); const seen = new Set();
   let dup = 0, nophone = 0;
   IMP.all = [];
@@ -457,11 +458,11 @@ function loadContacts(list, picked = false) {
     const tel = (c.tels || []).find(x => telKey(x).length >= 9); if (!tel) { nophone++; continue; }
     const k = telKey(tel); if (seen.has(k)) continue; seen.add(k);
     if (have.has(k)) { dup++; continue; }
-    IMP.all.push(scoreContact({ ...c, name: c.name || telNice(tel), tel: telNice(tel) }));
+    IMP.all.push(scoreContact({ ...c, name: c.name || telNice(tel), tel: telNice(tel), recent: !!c.last && Date.now() - Date.parse(c.last) < 90 * 864e5 }));
   }
-  IMP.all.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'he'));
-  Object.assign(IMP, { mode: picked ? 'all' : 'sug', i: 0, added: 0, skipped: 0, q: '', dup, nophone, picked });
-  IMP.list = picked ? IMP.all : IMP.all.filter(c => c.score > 0);
+  IMP.all.sort(wa ? (a, b) => b.score - a.score || String(b.last || '').localeCompare(String(a.last || '')) : (a, b) => b.score - a.score || a.name.localeCompare(b.name, 'he'));
+  Object.assign(IMP, { mode: picked ? 'all' : 'sug', i: 0, added: 0, skipped: 0, q: '', dup, nophone, picked, wa });
+  IMP.list = picked ? IMP.all : IMP.all.filter(c => c.score > 0 || (wa && c.recent));
   importOverview();
 }
 function importSheet() {
@@ -476,15 +477,17 @@ function importSheet() {
    <p><b>אנדרואיד:</b> אפליקציית אנשי הקשר ← תיקון וניהול (בסמסונג: ניהול אנשי קשר) ← ייצוא לקובץ / לאחסון הטלפון.</p>
    <p><b>Google Contacts במחשב:</b> contacts.google.com ← ייצוא ← vCard או CSV.</p></details>
   ${picker ? `<button class="btn" style="width:100%;justify-content:center;margin-top:8px" data-a="impPick">${ic('phone')}בחירה ידנית מאנשי הקשר בטלפון</button><p class="note">נפתחת רשימת אנשי הקשר של הטלפון: אפשר לחפש בה (למשל "קונה") ולסמן כמה בבת אחת.</p>` : ''}
-  <p class="note"><b>וואטסאפ:</b> וואטסאפ לא מאפשר לאף אפליקציה חיצונית לקרוא שיחות. לקוח שנמצא רק בוואטסאפ – שומרים אותו קודם באנשי הקשר, ואז מייבאים.</p></div>`);
+  <div class="wabox"><button class="btn" style="flex:1;justify-content:center" data-a="waOpen">${ic('wa')}סנכרון מהוואטסאפ שלי</button><button class="qh" data-a="waHelp" aria-label="איך זה עובד?">?</button></div>
+  <p class="note">מביא מהוואטסאפ שלך את השמות, המספרים ומתי דיברת עם כל אחד לאחרונה – בלי תוכן הודעות.</p></div>`);
 }
 function importOverview() {
   const n = IMP.list.length, all = IMP.all.length;
   const extra = [IMP.dup && `${IMP.dup} כבר ב-CRM`, IMP.nophone && `${IMP.nophone} בלי טלפון`].filter(Boolean).join(' · ');
   sheet(`<div class="sh"><h2>ייבוא הלקוחות שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-  ${IMP.picked ? `<p><b>${n}</b> אנשי קשר נבחרו.</p>` : `<p style="margin-top:0"><b>${all}</b> אנשי קשר בקובץ · <b>${n}</b> נראים כמו לקוחות</p>`}
+  ${IMP.picked ? `<p><b>${n}</b> אנשי קשר נבחרו.</p>` : IMP.wa ? `<p style="margin-top:0"><b>${all}</b> אנשי קשר חדשים מהוואטסאפ · <b>${n}</b> מוצעים</p><p class="note">מוצעים: מי שבשם שלו יש מילה כמו קונה, דירה או שכונה, ומי שדיברת איתו ב-3 החודשים האחרונים (החדשים קודם). את השאר אפשר לחפש למטה.</p>` : `<p style="margin-top:0"><b>${all}</b> אנשי קשר בקובץ · <b>${n}</b> נראים כמו לקוחות</p>`}
   ${extra ? `<p class="note">${extra} – לא יוצגו.</p>` : ''}
   ${n ? `<button class="btn pri" style="width:100%;justify-content:center" data-a="impGo">לעבור עליהם אחד־אחד</button>` : `<p class="note">לא נמצא איש קשר עם מילים שמרמזות על לקוח. אפשר לחפש למטה בכל אנשי הקשר.</p>`}
+  ${IMP.wa ? `<p class="note">${ic('wa')} מחובר לוואטסאפ · <button class="lnk" data-a="waManage">הגדרות וניתוק</button></p>` : ''}
   ${IMP.picked ? '' : `<section class="sec" style="margin-top:18px"><h3>חיפוש בכל אנשי הקשר</h3><label class="search">${ic('search')}<input id="impQ" type="search" placeholder="שם, טלפון, מילה…" value="${esc(IMP.q)}"></label><div class="rows" id="impRes" style="margin-top:8px">${impResults()}</div></section>`}</div>`);
 }
 function impResults() {
@@ -519,9 +522,129 @@ function impCard() {
 async function impSave(f) {
   const fd = new FormData(f), d = Object.fromEntries(fd), c = IMP.list[IMP.i];
   const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  const row = { id, agent_key: me, name: d.name.trim(), phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: 'אנשי קשר', updated_at: new Date().toISOString() };
+  const row = { id, agent_key: me, name: d.name.trim(), phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: c?.wa ? 'וואטסאפ' : 'אנשי קשר', updated_at: new Date().toISOString() };
   const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
-  clients[id] = fromCli(data); c.done = 'add'; IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
+  clients[id] = fromCli(data); c.done = 'add'; waMark(c, 'added'); IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
+}
+/* ---------- WhatsApp sync ----------
+   The agent links their WhatsApp once with a pairing code (Linked devices → link with phone number) to the bridge
+   service on the office Mac (tools/wa-bridge). From then on one button pulls names, numbers and the date of the last
+   chat – never message content – into wa_contacts, and they go through the same one-by-one approval as a contacts file.
+   Management can press "sync" for an agent only if the agent allowed it; the contacts still come back to the agent. */
+const WA = { st: null, poll: null, phase: '', job: null, t0: 0 };
+const waMine = () => (WA.st?.links || []).find(l => l.agent_key === me);
+const waStop = () => { clearInterval(WA.poll); WA.poll = null; WA.phase = ''; };
+const waPending = () => { const l = waMine(); return !!(l && l.status === 'linked' && l.last_sync_at && (!l.reviewed_at || l.last_sync_at > l.reviewed_at)); };
+const waX = '<button class="x" data-a="close" aria-label="סגירה">×</button>';
+async function waLoad() { const { data, error } = await sb.rpc('wa_status'); if (error) throw error; WA.st = data || {}; return WA.st; }
+function waMark(c, state) { if (c?.wa) sb.from('wa_contacts').update({ state }).eq('agent_key', me).eq('phone', c.wa).then(() => { }); }
+function waHelp() {
+  sheet(`<div class="sh"><h2>סנכרון לקוחות מהוואטסאפ</h2>${waX}</div><div class="sb">
+  <p style="margin-top:0"><b>מה זה עושה:</b> מביא מהוואטסאפ שלך את השמות, המספרים ומתי דיברת עם כל אחד לאחרונה. <b>תוכן ההודעות לא נקרא ולא נשמר.</b> רק את/ה רואה את הרשימה, ורק מי שתאשר/י נכנס ללקוחות.</p>
+  <h3 style="margin:14px 0 6px">חיבור ראשון – פעם אחת, כדקה</h3>
+  <ol class="wasteps"><li>לוחצים על <b>${ic('wa')} וואטסאפ</b> ומאשרים את המספר שלך.</li>
+   <li>מופיע <b>קוד של 8 תווים</b>.</li>
+   <li>בטלפון: וואטסאפ ← <b>הגדרות</b> (באנדרואיד: <b>⋮</b> למעלה) ← <b>מכשירים מקושרים</b> ← <b>קישור מכשיר</b>.</li>
+   <li>כשנפתחת המצלמה – למטה: <b>"קישור באמצעות מספר טלפון"</b>, ומקלידים את הקוד.</li>
+   <li>תוך דקה–שתיים אנשי הקשר מגיעים, ועוברים עליהם אחד־אחד: "הוספה כלקוח" או "לא לקוח".</li></ol>
+  <h3 style="margin:14px 0 6px">מעכשיו</h3>
+  <p>לחיצה על <b>וואטסאפ</b> מביאה את מי שנוסף מאז. מי שכבר הוספת או סימנת "לא לקוח" לא יוצע שוב.</p>
+  <h3 style="margin:14px 0 6px">טוב לדעת</h3>
+  <ul class="wasteps"><li>ברשימת המכשירים המקושרים זה מופיע כמחשב Mac. הטלפון ממשיך לקבל התראות כרגיל.</li>
+   <li>אפשר לנתק בכל רגע: כאן ב"הגדרות וניתוק", או בטלפון ← מכשירים מקושרים ← התנתקות.</li>
+   <li>אם הטלפון לא מתחבר לאינטרנט 14 יום, וואטסאפ מנתק לבד – פשוט מחברים שוב.</li>
+   <li>לכל וואטסאפ יש עד 4 מכשירים מקושרים. אם כבר יש 4, צריך לנתק אחד.</li></ul></div>`);
+}
+async function waOpen() {
+  waStop();
+  try { await waLoad(); } catch (e) { return fail(e, 'אין חיבור לשרת'); }
+  if (!WA.st.bridge_ok) return sheet(`<div class="sh"><h2>הסנכרון לא זמין כרגע</h2>${waX}</div><div class="sb"><p style="margin-top:0">השירות במחשב המשרד לא מחובר כרגע${WA.st.bridge_beat ? ` (נראה לאחרונה ${esc(new Date(WA.st.bridge_beat).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }))})` : ''}.</p>
+   <p class="note">${isAdmin() ? 'לבדוק שהמחשב הישן דלוק, מחובר לחשמל ולאינטרנט, והמכסה שלו פתוח. אחרי שהוא חוזר זה מתחבר לבד תוך דקה.' : 'נסו שוב מאוחר יותר, או עדכנו את רן.'}</p></div>`);
+  const l = waMine();
+  if (l?.status === 'linked') return waSync(false);
+  if (l?.status === 'pairing') { WA.phase = 'code'; return waCode(); }
+  waLinkForm();
+}
+function waLinkForm() {
+  const l = waMine();
+  const ph = l?.phone ? '+' + l.phone : (ag(me)?.phone || '');
+  sheet(`<div class="sh"><h2>חיבור הוואטסאפ שלך</h2>${waX}</div><div class="sb">
+  ${l?.status === 'error' && l.error ? `<p class="late" style="margin-top:0">${esc(l.error)}</p>` : ''}
+  <p class="note" style="margin-top:0">פעם אחת, כדקה. אחרי זה לחיצה אחת מביאה את אנשי הקשר מהוואטסאפ לבדיקה.</p>
+  <form class="form" id="waform">
+   <label class="full">מספר הוואטסאפ שלך<input name="phone" type="tel" dir="ltr" required value="${esc(telNice(ph))}"></label>
+   <label class="full wachk"><input type="checkbox" name="ok" required><span>אני מאשר/ת לחבר את הוואטסאפ שלי למערכת המשרד. נאספים רק שמות, מספרים ומתי דיברתי עם כל אחד לאחרונה – בלי תוכן הודעות. רק אני רואה את הרשימה, ורק מי שאאשר ייכנס ללקוחות.</span></label>
+   <label class="full wachk"><input type="checkbox" name="adm" ${l?.allow_admin ? 'checked' : ''}><span>ההנהלה יכולה ללחוץ "סנכרון" בשבילי (אנשי הקשר עדיין מגיעים אליי לאישור)</span></label>
+   <div class="full"><button class="btn pri" type="submit" style="width:100%;justify-content:center">קבלת קוד חיבור</button></div>
+  </form><p class="note"><button class="lnk" data-a="waHelp">איך זה עובד?</button></p></div>`);
+}
+async function waPair(f) {
+  const d = Object.fromEntries(new FormData(f));
+  const { error } = await sb.rpc('wa_request', { p_kind: 'pair', p_phone: d.phone, p_allow_admin: !!d.adm });
+  if (error) throw error;
+  await waLoad(); WA.phase = 'code'; WA.t0 = Date.now(); waCode();
+}
+function waCode() {
+  const code = waMine()?.pairing_code;
+  WA.shown = code || '';
+  sheet(`<div class="sh"><h2>קוד החיבור</h2>${waX}</div><div class="sb">
+  ${code ? `<div class="wacode" dir="ltr">${esc(code)}</div><button class="btn" data-a="waCopy" style="width:100%;justify-content:center;margin-bottom:10px">${ic('copy')}העתקת הקוד</button>`
+      : `<p class="wawait">מכין קוד חיבור… (עד חצי דקה)</p>`}
+  <ol class="wasteps"><li>בטלפון: וואטסאפ ← <b>הגדרות</b> (באנדרואיד: <b>⋮</b> למעלה)</li>
+   <li><b>מכשירים מקושרים</b> ← <b>קישור מכשיר</b></li>
+   <li>כשנפתחת המצלמה – למטה: <b>"קישור באמצעות מספר טלפון"</b></li>
+   <li>מקלידים את הקוד ${code ? 'שלמעלה' : 'שיופיע כאן'}</li></ol>
+  <p class="note">הקוד מתחלף מדי כמה דקות – תמיד מקלידים את מה שמופיע כאן עכשיו. המסך מתעדכן לבד כשהחיבור מצליח.</p>
+  <p class="note"><button class="lnk" data-a="waRelink">לא עובד? להתחיל מחדש</button></p></div>`);
+  WA.poll ||= setInterval(waTick, 2500);
+}
+async function waSync(fresh) {
+  const { data, error } = await sb.rpc('wa_request', { p_kind: 'sync' }); if (error) throw error;
+  WA.phase = 'sync'; WA.job = data?.job; WA.t0 = Date.now();
+  sheet(`<div class="sh"><h2>מסנכרן מהוואטסאפ</h2>${waX}</div><div class="sb"><p class="wawait">${fresh ? 'הוואטסאפ חובר ✓<br>אוסף את אנשי הקשר והשיחות – בפעם הראשונה זה יכול לקחת עד 2 דקות.' : 'מביא את אנשי הקשר העדכניים…'}</p>
+  <p class="note">אפשר לסגור את החלון – כשזה יסתיים יופיע בלשונית "לקוחות" פס "אנשי קשר מהוואטסאפ מחכים לבדיקה".</p></div>`);
+  WA.poll ||= setInterval(waTick, 2500);
+}
+async function waTick() {
+  if (!$('#ov').classList.contains('on') && WA.phase !== 'sync') return waStop();
+  try { await waLoad(); } catch (_) { return; }
+  const l = waMine();
+  if (WA.phase === 'code') {
+    if (l?.status === 'linked') { waStop(); toast('הוואטסאפ חובר ✓'); return waSync(true); }
+    if (l?.status === 'error' || l?.status === 'unlinked') { waStop(); return waLinkForm(); }
+    if ((l?.pairing_code || '') !== WA.shown && $('#ov').classList.contains('on')) waCode();
+  } else if (WA.phase === 'sync') {
+    const j = (WA.st.jobs || []).find(x => x.id === WA.job);
+    if (j?.status === 'done') { waStop(); render(); if ($('#ov').classList.contains('on')) return waReview(); toast('אנשי הקשר מהוואטסאפ מוכנים לבדיקה'); return; }
+    if (j?.status === 'error' || Date.now() - WA.t0 > 4 * 60e3) {
+      waStop(); if (!$('#ov').classList.contains('on')) return;
+      sheet(`<div class="sh"><h2>הסנכרון לא הצליח</h2>${waX}</div><div class="sb"><p style="margin-top:0">${esc(j?.result?.msg || 'לא התקבלה תשובה מהמחשב במשרד.')}</p><button class="btn pri" data-a="waOpen">לנסות שוב</button></div>`);
+    }
+  }
+}
+async function waReview() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('wa_contacts').select('phone,name,push_name,last_chat_at').eq('agent_key', me).eq('state', 'new').order('phone').range(from, from + 999);
+    if (error) throw error; rows.push(...data); if (data.length < 1000) break;
+  }
+  sb.rpc('wa_request', { p_kind: 'reviewed' }).then(() => waLoad().then(() => tab === 'clients' && render())).catch(() => { });
+  if (!rows.length) return sheet(`<div class="sh"><h2>אין אנשי קשר חדשים</h2>${waX}</div><div class="sb"><p style="margin-top:0">כל אנשי הקשר מהוואטסאפ כבר עברו בדיקה. כשיתווספו חדשים – לוחצים שוב על "וואטסאפ".</p><p class="note"><button class="lnk" data-a="waManage">הגדרות וניתוק</button></p></div>`);
+  loadContacts(rows.map(r => ({ name: r.name || r.push_name || '', tels: ['+' + r.phone], org: '', title: r.push_name && r.name && r.push_name !== r.name ? 'השם בוואטסאפ: ' + r.push_name : '', note: r.last_chat_at ? 'שיחה אחרונה בוואטסאפ: ' + dmy(r.last_chat_at) : '', cats: '', last: r.last_chat_at, wa: r.phone })), false, true);
+}
+async function waManage() {
+  waStop(); await waLoad().catch(() => { });
+  const l = waMine(), others = (WA.st.links || []).filter(x => x.agent_key !== me);
+  const when = d => d ? new Date(d).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  const stHe = { linked: 'מחובר', pairing: 'בתהליך חיבור', unlinking: 'מתנתק', unlinked: 'לא מחובר', error: 'שגיאה', new: 'לא מחובר' };
+  sheet(`<div class="sh"><h2>וואטסאפ – הגדרות</h2>${waX}</div><div class="sb">
+  ${l && l.status === 'linked' ? `<p style="margin-top:0">${ic('wa')} מחובר: <b dir="ltr">${esc(telNice('+' + l.phone))}</b><br><span class="meta">סנכרון אחרון: ${when(l.last_sync_at)} · ${l.contacts_n || 0} אנשי קשר</span></p>
+   <label class="wachk"><input type="checkbox" data-a="waAllow" ${l.allow_admin ? 'checked' : ''}><span>ההנהלה יכולה ללחוץ "סנכרון" בשבילי</span></label>
+   <button class="btn" style="margin-top:12px" data-a="waUnlink">ניתוק הוואטסאפ מהמערכת</button>`
+      : `<p style="margin-top:0">הוואטסאפ שלך לא מחובר.</p><button class="btn pri" data-a="waOpen">${ic('wa')}חיבור</button>`}
+  ${isAdmin() ? `<section class="sec" style="margin-top:20px"><h3>סוכנים</h3><p class="note">${WA.st.bridge_ok ? '🟢 השירות במחשב המשרד פעיל' : '🔴 השירות במחשב המשרד לא מחובר'}</p>
+   ${others.length ? `<div class="rows">${others.map(x => `<div class="mrow"><div class="grow"><b>${esc(ag(x.agent_key)?.name || x.agent_key)}</b><div class="meta">${stHe[x.status] || x.status} · סנכרון אחרון ${when(x.last_sync_at)}${x.status === 'linked' && !x.allow_admin ? ' · לא אישר/ה סנכרון ע״י ההנהלה' : ''}</div></div>${x.status === 'linked' && x.allow_admin ? `<button class="btn sm" data-a="waAdminSync" data-agent="${esc(x.agent_key)}">סנכרון</button>` : ''}</div>`).join('')}</div>` : '<p class="note">עוד אף סוכן לא חיבר וואטסאפ.</p>'}</section>` : ''}
+  </div>`);
 }
 /* ---------- voice notes: record → /api/voice (Workers AI: Whisper + field extraction) → fill the open form ---------- */
 const VOICE = { rec: null, chunks: [], t0: 0, timer: null, kind: '', stream: null };
@@ -1888,7 +2011,16 @@ document.addEventListener('click', async e => {
     if (a === 'voice') voiceToggle();
     if (a === 'impGo') { IMP.i = 0; impCard(); }
     if (a === 'impOver') importOverview();
-    if (a === 'impSkip') { const c = IMP.list[IMP.i]; if (c) { c.done = 'skip'; IMP.skipped++; IMP.i++; } impCard(); }
+    if (a === 'impSkip') { const c = IMP.list[IMP.i]; if (c) { c.done = 'skip'; waMark(c, 'skip'); IMP.skipped++; IMP.i++; } impCard(); }
+    if (a === 'waOpen') await waOpen();
+    if (a === 'waHelp') waHelp();
+    if (a === 'waReview') await waReview();
+    if (a === 'waRelink') { waStop(); waLinkForm(); }
+    if (a === 'waCopy') { try { await navigator.clipboard.writeText((waMine()?.pairing_code || '').replace('-', '')); toast('הקוד הועתק'); } catch (_) { } }
+    if (a === 'waManage') await waManage();
+    if (a === 'waUnlink') { if (!confirm('לנתק את הוואטסאפ שלך מהמערכת? אנשי הקשר שנאספו יימחקו (לקוחות שכבר הוספת נשארים).')) return; const { error } = await sb.rpc('wa_request', { p_kind: 'unlink' }); if (error) throw error; closeSheet(); toast('הוואטסאפ ינותק תוך כמה שניות'); setTimeout(() => waLoad().then(render).catch(() => { }), 8000); }
+    if (a === 'waAllow') { const { error } = await sb.rpc('wa_request', { p_kind: 'allow', p_allow_admin: el.checked }); if (error) throw error; toast(el.checked ? 'ההנהלה יכולה ללחוץ סנכרון בשבילך' : 'רק את/ה מסנכרנ/ת'); }
+    if (a === 'waAdminSync') { const { error } = await sb.rpc('wa_request', { p_kind: 'sync', p_agent: el.dataset.agent }); if (error) throw error; toast(`הסנכרון נשלח – ${ag(el.dataset.agent)?.name || ''} יראה את אנשי הקשר לאישור`); }
     if (a === 'impBack') { let j = IMP.i - 1; while (j > 0 && IMP.list[j].done === 'add') j--; if (IMP.list[j] && IMP.list[j].done !== 'add') { if (IMP.list[j].done === 'skip') IMP.skipped--; IMP.list[j].done = ''; IMP.i = j; } impCard(); }
     if (a === 'impStop') { IMP.i = IMP.list.length; impCard(); }
     if (a === 'impPick') { try { const r = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: true }); if (r?.length) loadContacts(r.map(x => ({ name: (x.name || [])[0] || '', tels: x.tel || [], org: '', title: '', note: '', cats: '' })), true); } catch (err) { toast('הגישה לאנשי הקשר לא אושרה'); } }
@@ -2029,6 +2161,7 @@ document.addEventListener('submit', async e => {
       F.view = 'all'; goTab('props'); toast(s.dataset.eid ? 'הנכס עודכן' : 'הנכס נוסף'); return;
     }
     if (f.id === 'impform') { await impSave(f); return; }
+    if (f.id === 'waform') { await waPair(f); return; }
     if (f.id === 'cform') {
       const fd = new FormData(f); const d = Object.fromEntries(fd); const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
       const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, prefs: { ...(old?.prefs || {}), must: fd.getAll('must'), avoid: (d.avoid || '').trim(), when: (d.when || '').trim(), finance: (d.finance || '').trim() }, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
