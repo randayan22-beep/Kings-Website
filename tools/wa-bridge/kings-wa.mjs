@@ -190644,7 +190644,7 @@ var import_pino2 = __toESM(require_pino());
 import fs6 from "node:fs";
 import os from "node:os";
 import path from "node:path";
-var TAG = "KINGS_WA_VERSION=1.3.0";
+var TAG = "KINGS_WA_VERSION=1.4.0";
 var VERSION = TAG.split("=")[1];
 var BASE = "https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge";
 var DIR = process.env.KINGS_WA_DIR || process.cwd();
@@ -190822,6 +190822,10 @@ async function addContact(s, c) {
   else if (/@lid$/.test(c.id || "")) s.pendingLid.set(c.id.split(":")[0].replace(/@.*/, "") + "@lid", info);
 }
 async function addChat(s, ch) {
+  if (/@g\.us$/.test(ch.id || "") && "archived" in ch) {
+    s.archived ||= /* @__PURE__ */ new Set();
+    ch.archived ? s.archived.add(ch.id) : s.archived.delete(ch.id);
+  }
   if (skipJid(ch.id)) return;
   const p = await phoneOf(s, ch.id, ch.pnJid);
   const last = sec(ch.conversationTimestamp) || sec(ch.lastMessageRecvTimestamp);
@@ -190957,6 +190961,8 @@ async function start(agent) {
       s.retry = 0;
       s.me = pn(sock.user?.id) || s.me;
       s.openAt = Date.now();
+      clearTimeout(s.grT);
+      s.grT = setTimeout(() => s.ready && groupsReport(s), 45e3);
       log("linked/open", agent);
       if (s.pairJob || s.pairPhone) {
         s.autoUntil = Date.now() + AUTO_PUSH_FOR;
@@ -191014,6 +191020,10 @@ async function start(agent) {
     let n = 0;
     for (const m of messages || []) {
       const jid = m.key?.remoteJid;
+      if (/@g\.us$/.test(jid || "")) {
+        await onGroupMessage(s, m);
+        continue;
+      }
       if (skipJid(jid)) continue;
       const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
       if (p) {
@@ -191033,11 +191043,15 @@ async function start(agent) {
     for (const c of cs) await addChat(s, c);
   });
   sock.ev.on("chats.update", async (cs) => {
-    for (const c of cs) if (c.id && (c.conversationTimestamp || c.pnJid)) await addChat(s, c);
+    for (const c of cs) if (c.id && (c.conversationTimestamp || c.pnJid || "archived" in c)) await addChat(s, c);
   });
   sock.ev.on("messages.upsert", async ({ messages }) => {
     for (const m of messages || []) {
       const jid = m.key?.remoteJid;
+      if (/@g\.us$/.test(jid || "")) {
+        await onGroupMessage(s, m);
+        continue;
+      }
       if (skipJid(jid)) continue;
       const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
       if (p) {
@@ -191151,6 +191165,111 @@ async function runJob(j2) {
     await jobDone(j2.id, "error", { msg: e.message });
   }
 }
+var JER = ["\u05E7\u05D8\u05DE\u05D5\u05DF \u05D4\u05D9\u05E9\u05E0\u05D4", "\u05D4\u05DE\u05D5\u05E9\u05D1\u05D4 \u05D4\u05D2\u05E8\u05DE\u05E0\u05D9\u05EA", "\u05D4\u05DE\u05D5\u05E9\u05D1\u05D4 \u05D4\u05D9\u05D5\u05D5\u05E0\u05D9\u05EA", "\u05D4\u05D2\u05D1\u05E2\u05D4 \u05D4\u05E6\u05E8\u05E4\u05EA\u05D9\u05EA", "\u05D4\u05E8\u05D5\u05D1\u05E2 \u05D4\u05D9\u05D4\u05D5\u05D3\u05D9", "\u05D4\u05E2\u05D9\u05E8 \u05D4\u05E2\u05EA\u05D9\u05E7\u05D4", "\u05E7\u05E8\u05D9\u05EA \u05E9\u05DE\u05D5\u05D0\u05DC", "\u05E7\u05E8\u05D9\u05EA \u05D9\u05D5\u05D1\u05DC", "\u05E7\u05E8\u05D9\u05EA \u05DE\u05E9\u05D4", "\u05E7\u05E8\u05D9\u05EA \u05DE\u05E0\u05D7\u05DD", "\u05E7\u05E8\u05D9\u05EA \u05D4\u05D9\u05D5\u05D1\u05DC", "\u05E8\u05DE\u05EA \u05D0\u05E9\u05DB\u05D5\u05DC", "\u05E8\u05DE\u05EA \u05DE\u05D5\u05E6\u05D0", "\u05E8\u05DE\u05EA \u05E9\u05E8\u05EA", "\u05E8\u05DE\u05EA \u05D3\u05E0\u05D9\u05D4", "\u05E8\u05DE\u05EA \u05D1\u05D9\u05EA \u05D4\u05DB\u05E8\u05DD", "\u05E8\u05DE\u05EA \u05E9\u05DC\u05DE\u05D4", "\u05D1\u05D9\u05EA \u05D4\u05DB\u05E8\u05DD", "\u05D1\u05D9\u05EA \u05D5\u05D2\u05DF", "\u05D1\u05D9\u05EA \u05E6\u05E4\u05E4\u05D0", "\u05D2\u05D1\u05E2\u05EA \u05E9\u05D0\u05D5\u05DC", "\u05D2\u05D1\u05E2\u05EA \u05DE\u05E8\u05D3\u05DB\u05D9", "\u05D2\u05D1\u05E2\u05EA \u05D4\u05DE\u05D1\u05EA\u05E8", "\u05D0\u05E8\u05DE\u05D5\u05DF \u05D4\u05E0\u05E6\u05D9\u05D1", "\u05DE\u05E7\u05D5\u05E8 \u05D7\u05D9\u05D9\u05DD", "\u05DE\u05E7\u05D5\u05E8 \u05D1\u05E8\u05D5\u05DA", "\u05DE\u05E8\u05DB\u05D6 \u05D4\u05E2\u05D9\u05E8", "\u05D9\u05DE\u05D9\u05DF \u05DE\u05E9\u05D4", "\u05E9\u05E2\u05E8\u05D9 \u05D7\u05E1\u05D3", "\u05DE\u05D0\u05D4 \u05E9\u05E2\u05E8\u05D9\u05DD", "\u05D6\u05DB\u05E8\u05D5\u05DF \u05DE\u05E9\u05D4", "\u05E2\u05D9\u05DF \u05DB\u05E8\u05DD", "\u05E0\u05D5\u05D5\u05D4 \u05D9\u05E2\u05E7\u05D1", "\u05E4\u05E1\u05D2\u05EA \u05D6\u05D0\u05D1", "\u05D0\u05E8\u05D6\u05D9 \u05D4\u05D1\u05D9\u05E8\u05D4", "\u05D4\u05E8 \u05D7\u05D5\u05DE\u05D4", "\u05D4\u05E8 \u05E0\u05D5\u05E3", "\u05D0\u05D1\u05D5 \u05EA\u05D5\u05E8", "\u05D9\u05E4\u05D4 \u05E0\u05D5\u05E3", "\u05EA\u05DC\u05E4\u05D9\u05D5\u05EA", "\u05D0\u05E8\u05E0\u05D5\u05E0\u05D4", "\u05E8\u05D7\u05D1\u05D9\u05D4", "\u05D8\u05DC\u05D1\u05D9\u05D4", "\u05D1\u05E7\u05E2\u05D4", "\u05E7\u05D8\u05DE\u05D5\u05E0\u05D9\u05DD", "\u05E7\u05D8\u05DE\u05D5\u05DF", "\u05D2\u05D5\u05E0\u05DF", "\u05E0\u05D7\u05DC\u05D0\u05D5\u05EA", "\u05DE\u05D5\u05E1\u05E8\u05E8\u05D4", "\u05DE\u05DE\u05D9\u05DC\u05D0", "\u05E8\u05E1\u05E7\u05D5", "\u05E8\u05DE\u05D5\u05EA", "\u05D2\u05D9\u05DC\u05D4", "\u05E4\u05EA", "\u05DE\u05DC\u05D7\u05D4", "\u05D2\u05D0\u05D5\u05DC\u05D4", "\u05E8\u05D5\u05DE\u05DE\u05D4", "\u05E1\u05E0\u05D4\u05D3\u05E8\u05D9\u05D4", "\u05DE\u05E0\u05D7\u05EA", "\u05DE\u05E2\u05DC\u05D5\u05EA \u05D3\u05E4\u05E0\u05D4", "\u05E8\u05DE\u05EA \u05D2\u05D5\u05DC\u05D3\u05D4"].sort((a, b) => b.length - a.length);
+function hoodOf(t) {
+  const x = " " + String(t || "").replace(/[,.()\-–|/]/g, " ") + " ";
+  for (const h of JER) for (const f of [h, h.replace(/^ה/, "")].filter((f2) => f2.length > 1)) if (new RegExp(`[\\s\u05D1\u05DC]${f}\\s`).test(x)) return h;
+  return null;
+}
+function priceFrom(t) {
+  let m = t.match(/(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:מיליון|מליון|million|מ['׳]\s)/i);
+  if (m) return Math.round(parseFloat(m[1].replace(",", ".")) * 1e6);
+  m = t.match(/(\d{1,3}(?:[,.\s]\d{3}){1,2})\s*(?:₪|ש["״]?ח|שקל|nis)/i) || t.match(/(?:₪|מחיר|price)[^\d]{0,12}(\d{1,3}(?:[,.\s]\d{3}){1,2}|\d{4,9})/i) || t.match(/(\d{1,3}(?:[,.]\d{3}){2,})/);
+  if (m) {
+    const p = +m[1].replace(/[,.\s]/g, "");
+    return p >= 1500 ? p : null;
+  }
+  return null;
+}
+var roomsFrom = (t) => {
+  const m = t.match(/(\d(?:[.,]5)?)\s*(?:חדרים|חד['׳]|-?rooms?\b)/i);
+  return m ? +m[1].replace(",", ".") : null;
+};
+var sqmFrom = (t) => {
+  const m = t.match(/(\d{2,3})\s*(?:מ["״]ר|מטר|מ"ר|sqm|m2|m²)/i);
+  return m ? +m[1] : null;
+};
+var TYPEX = [[/פנטהאוז|penthouse/i, "\u05E4\u05E0\u05D8\u05D4\u05D0\u05D5\u05D6"], [/דופלקס|duplex/i, "\u05D3\u05D5\u05E4\u05DC\u05E7\u05E1"], [/דירת גן|garden/i, "\u05D3\u05D9\u05E8\u05EA \u05D2\u05DF"], [/קוטג|בית פרטי|וילה|villa|cottage/i, "\u05D1\u05D9\u05EA \u05E4\u05E8\u05D8\u05D9"], [/מגרש/i, "\u05DE\u05D2\u05E8\u05E9"], [/משרד|חנות|מסחרי|commercial/i, "\u05DE\u05E1\u05D7\u05E8\u05D9"]];
+var typeFrom = (t) => {
+  for (const [r, n] of TYPEX) if (r.test(t)) return n;
+  return "\u05D3\u05D9\u05E8\u05D4";
+};
+var LISTING_RE = /דיר|בית|נכס|פנטהאוז|דופלקס|מגרש|יחיד|קוטג|חדרים|חד['׳]|למכירה|להשכרה|למכור|להשכיר|for sale|for rent|apartment/i;
+var looksListing = (t) => (t.length >= 40 || t.length >= 20 && priceFrom(t) && roomsFrom(t)) && LISTING_RE.test(t) && !!(priceFrom(t) || roomsFrom(t) || sqmFrom(t));
+var GROLES = {};
+var GQ = [];
+var GSEEN = /* @__PURE__ */ new Set();
+var GPEND = [];
+function groupMsg(s, m, phone) {
+  const jid = m.key?.remoteJid, id = m.key?.id;
+  if (!jid || !id || GSEEN.has(id)) return;
+  const g3 = m.message || {};
+  const x = g3.ephemeralMessage?.message || g3;
+  const text = (x.conversation || x.extendedTextMessage?.text || x.imageMessage?.caption || x.videoMessage?.caption || "").trim();
+  if (!looksListing(text)) return;
+  const row = {
+    group: jid,
+    id,
+    phone: phone || "",
+    name: m.pushName || "",
+    t: new Date(sec(m.messageTimestamp) * 1e3).toISOString(),
+    text: text.slice(0, 3e3),
+    title: text.split("\n").map((l) => l.replace(/[*_~]/g, "").trim()).find((l) => l.length > 8)?.slice(0, 90) || "",
+    price: priceFrom(text),
+    rooms: roomsFrom(text),
+    sqm: sqmFrom(text),
+    hood: hoodOf(text),
+    type: typeFrom(text),
+    deal: /להשכרה|להשכיר|שכירות|for rent|לחודש/i.test(text) ? "\u05D4\u05E9\u05DB\u05E8\u05D4" : "\u05DE\u05DB\u05D9\u05E8\u05D4",
+    exclusive: /בלעדי|בבלעדיות|exclusive|exclusivit/i.test(text),
+    address: (text.match(/(?:רחוב|ברחוב|רח['׳])\s+([א-ת"'׳״ ]{2,20}?)\s+(\d{1,3})\b/) || []).slice(1).join(" ") || null
+  };
+  if (GROLES[jid]) {
+    GSEEN.add(id);
+    GQ.push(row);
+  } else if (GPEND.length < 5e3) GPEND.push(row);
+}
+async function onGroupMessage(s, m) {
+  const jid = m.key?.remoteJid;
+  if (!/@g\.us$/.test(jid || "")) return;
+  const ph = await phoneOf(s, m.key?.participant, m.key?.participantAlt || m.key?.participantPn).catch(() => null);
+  groupMsg(s, m, ph);
+}
+async function groupsReport(s) {
+  try {
+    const all = await s.sock.groupFetchAllParticipating();
+    const rows = Object.values(all || {}).map((g3) => ({ jid: g3.id, name: g3.subject || "", size: g3.size || g3.participants?.length || 0, archived: !!s.archived?.has(g3.id) }));
+    if (!rows.length) return;
+    GROLES = await rpc("wa_svc_groups", { p_token: TOKEN, p_agent: s.agent, p_rows: rows }) || GROLES;
+    log("groups", s.agent, rows.length, "seen \xB7", Object.keys(GROLES).length, "followed");
+    flushPending();
+  } catch (e) {
+    log("groups", e.message);
+  }
+}
+function flushPending() {
+  for (let i = GPEND.length - 1; i >= 0; i--) {
+    const r = GPEND[i];
+    if (GROLES[r.group]) {
+      if (!GSEEN.has(r.id)) {
+        GSEEN.add(r.id);
+        GQ.push(r);
+      }
+      GPEND.splice(i, 1);
+    }
+  }
+}
+async function groupFlush() {
+  if (!GQ.length) return;
+  const batch = GQ.splice(0, 50);
+  try {
+    const n = await rpc("wa_svc_group_posts", { p_token: TOKEN, p_rows: batch });
+    log("group listings", n);
+  } catch (e) {
+    log("group posts", e.message);
+    GQ.unshift(...batch);
+  }
+}
 var API = "https://crm.kings-jerusalem.com/api/wa-extract";
 var RE_RE = /דיר|חדר|חד׳|חד'|מ"ר|מ״ר|מטר|מיליון|מליון|₪|ש"ח|שקל|תקציב|משכנת|נכס|פנטהאוז|קוטג|גינה|מרפסת|השכר|שכיר|למכיר|מכירה|לקנות|קנייה|מוכר|קונה|משכיר|שוכר|מתווך|תיווך|שכונ|רחביה|טלביה|קטמון|בקעה|ארנונה|תלפיות|נחלאות|גילה|רמות|הכרם|מושבה|רפאים|קריית|שערי חסד|apartment|rent|buy|sell|flat|rooms|sqm|million/i;
 var aiPauseUntil = 0;
@@ -191251,6 +191370,21 @@ async function main() {
   probe().then((c) => log("probe result", c ? c.name : "NONE")).catch((e) => log("probe failed", e.message));
   let lastAuto = 0;
   setInterval(aiTick, 6e4);
+  setInterval(groupFlush, 2e4);
+  setInterval(() => rpc("wa_svc_group_roles", { p_token: TOKEN }).then((r) => {
+    if (r) {
+      GROLES = r;
+      flushPending();
+    }
+  }).catch(() => {
+  }), 12e4);
+  setInterval(() => {
+    for (const s of S.values()) if (s.ready) groupsReport(s);
+  }, 6 * 36e5);
+  rpc("wa_svc_group_roles", { p_token: TOKEN }).then((r) => {
+    if (r) GROLES = r;
+  }).catch(() => {
+  });
   for (; ; ) {
     try {
       const r = await rpc("wa_svc_poll", { p_token: TOKEN, p_version: VERSION, p_log: logDirty ? LOG.join("\n") : null });

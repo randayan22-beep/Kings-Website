@@ -644,9 +644,24 @@ async function waReview() {
   if (!rows.length) return sheet(`<div class="sh"><h2>אין אנשי קשר חדשים</h2>${waX}</div><div class="sb"><p style="margin-top:0">כל אנשי הקשר מהוואטסאפ כבר עברו בדיקה. כשיתווספו חדשים – לוחצים שוב על "וואטסאפ".</p><p class="note"><button class="lnk" data-a="waManage">הגדרות וניתוק</button></p></div>`);
   loadContacts(rows.map(r => ({ name: r.name || r.push_name || '', tels: ['+' + r.phone], ai: r.ai || null, org: r.ai?.summary ? '🤖 ' + r.ai.summary : '', title: r.push_name && r.name && r.push_name !== r.name ? 'השם בוואטסאפ: ' + r.push_name : '', note: r.last_chat_at ? 'שיחה אחרונה בוואטסאפ: ' + dmy(r.last_chat_at) : '', cats: '', last: r.last_chat_at, wa: r.phone })), false, true);
 }
+/* followed WhatsApp groups: Kings group = office (only an agent's explicitly exclusive post reaches the inbox, the rest
+   goes to the market); big real-estate groups = market; the rest are not read */
+function waGroupsBox() {
+  if (!WA.groups) return '';
+  const G = [...WA.groups].sort((a, b) => (a.role === 'off') - (b.role === 'off') || (b.archived - a.archived) || (b.size || 0) - (a.size || 0));
+  const on = G.filter(g => g.role !== 'off').length;
+  const row = g => `<div class="mrow"><div class="grow"><b>${esc(g.name || 'קבוצה')}</b><div class="meta">${[g.size && g.size + ' משתתפים', g.archived && 'בארכיון', g.posts && g.posts + ' מודעות נקלטו'].filter(Boolean).join(' · ')}</div></div>
+    <select data-wagroup="${esc(g.jid)}" style="max-width:130px">${[['office', 'קבוצת המשרד'], ['market', 'לשוק'], ['off', 'לא לעקוב']].map(([v, l]) => `<option value="${v}" ${g.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  return `<details class="box" style="margin:10px 0"><summary><b>קבוצות וואטסאפ</b> · ${on} במעקב מתוך ${G.length}</summary>
+   <p class="note">קבוצת המשרד: רק מודעה של סוכן מהמשרד שכתוב בה במפורש "בלעדיות" נכנסת ל"נכסים שהתקבלו" לאישורך – כל השאר הולך ל"שוק". קבוצות "לשוק": כל מודעה נכנסת ל"שוק".</p>
+   <div class="rows">${G.slice(0, 120).map(row).join('')}</div></details>`;
+}
 async function waManage() {
   waStop(); await waLoad().catch(() => { });
-  if (isAdmin()) { const { data } = await sb.rpc('wa_ai_usage'); WA.ai = data || null; }
+  if (isAdmin()) {
+    const [u, g] = await Promise.all([sb.rpc('wa_ai_usage'), sb.from('wa_groups').select('jid,name,size,archived,role,posts,last_post_at').order('size', { ascending: false }).limit(500)]);
+    WA.ai = u.data || null; WA.groups = g.error ? null : g.data;
+  }
   const l = waMine(), others = (WA.st.links || []).filter(x => x.agent_key !== me);
   const when = d => d ? new Date(d).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   const stHe = { linked: 'מחובר', pairing: 'בתהליך חיבור', unlinking: 'מתנתק', unlinked: 'לא מחובר', error: 'שגיאה', new: 'לא מחובר' };
@@ -655,6 +670,7 @@ async function waManage() {
    <button class="btn" style="margin-top:12px" data-a="waUnlink">ניתוק הוואטסאפ מהמערכת</button>`
       : `<p style="margin-top:0">הוואטסאפ שלך לא מחובר.</p><button class="btn pri" data-a="waOpen">${ic('wa')}חיבור</button>`}
   ${isAdmin() ? `<section class="sec" style="margin-top:20px"><h3>סוכנים</h3><p class="note">${WA.st.bridge_ok ? '🟢 השירות במחשב המשרד פעיל' : '🔴 השירות במחשב המשרד לא מחובר'}${WA.ai ? `<br>🤖 קריאת שיחות היום: ${WA.ai.chats || 0} שיחות · ${WA.ai.neurons || 0} מתוך ${WA.ai.cap} יחידות (מתאפס כל לילה ב-02:00)` : ''}</p>
+   ${waGroupsBox()}
    ${others.length ? `<div class="rows">${others.map(x => `<div class="mrow"><div class="grow"><b>${esc(ag(x.agent_key)?.name || x.agent_key)}</b><div class="meta">${stHe[x.status] || x.status} · סנכרון אחרון ${when(x.last_sync_at)}</div></div>${x.status === 'linked' ? `<button class="btn sm" data-a="waAdminSync" data-agent="${esc(x.agent_key)}">סנכרון</button>` : ''}</div>`).join('')}</div>` : '<p class="note">עוד אף סוכן לא חיבר וואטסאפ.</p>'}</section>` : ''}
   </div>`);
 }
@@ -2107,6 +2123,7 @@ document.addEventListener('change', async e => {
   const t = e.target, s = $('#sheet');
   try {
     if (t.id === 'tvas') { TV.as = t.value; render(); }
+    if (t.dataset?.wagroup) { const { error } = await sb.rpc('wa_group_set', { p_jid: t.dataset.wagroup, p_role: t.value }); if (error) throw error; const g = WA.groups?.find(x => x.jid === t.dataset.wagroup); if (g) g.role = t.value; toast('נשמר'); return; }
     if (t.name === 'prop' && t.closest('#prform')) { PR.prop = t.value; PR.photos = null; await printSheet('flyer', $('#prform').elements.for?.value || PR.for); return; }
     if (t.name === 'for' && t.closest('#prform')) { await printSheet($('#prform').dataset.kind, t.value, $('#prform').elements.variant.value); return; }
     if (t.closest?.('#prform')) { prPreview(); return; }

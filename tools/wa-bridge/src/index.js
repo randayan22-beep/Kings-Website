@@ -1,4 +1,6 @@
 /* Kings CRM – WhatsApp bridge (runs on the office Mac).
+   1.4: listing posts in followed groups (Kings group, big real-estate groups) go to the CRM – office inbox only for
+   an office agent's explicitly exclusive post, everything else to the market.
    1.3: also keeps the last messages of each private chat (on this Mac only) and sends real-estate chats, a few at a
    time within the daily free AI budget, to /api/wa-extract, which turns them into CRM fields for the agent to approve.
    Each agent links their WhatsApp once with a pairing code (Linked devices → Link with phone number).
@@ -11,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const TAG = 'KINGS_WA_VERSION=1.3.0'; // the self-update checks this exact text in a downloaded bundle
+const TAG = 'KINGS_WA_VERSION=1.4.0'; // the self-update checks this exact text in a downloaded bundle
 const VERSION = TAG.split('=')[1];
 const BASE = 'https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge';
 const DIR = process.env.KINGS_WA_DIR || process.cwd();
@@ -119,6 +121,7 @@ async function addContact(s, c) {
   else if (/@lid$/.test(c.id || '')) s.pendingLid.set(c.id.split(':')[0].replace(/@.*/, '') + '@lid', info);
 }
 async function addChat(s, ch) {
+  if (/@g\.us$/.test(ch.id || '') && 'archived' in ch) { s.archived ||= new Set(); ch.archived ? s.archived.add(ch.id) : s.archived.delete(ch.id); }
   if (skipJid(ch.id)) return;
   const p = await phoneOf(s, ch.id, ch.pnJid);
   const last = sec(ch.conversationTimestamp) || sec(ch.lastMessageRecvTimestamp);
@@ -216,6 +219,7 @@ async function start(agent) {
     }
     if (u.connection === 'open') {
       s.ready = true; s.retry = 0; s.me = pn(sock.user?.id) || s.me; s.openAt = Date.now();
+      clearTimeout(s.grT); s.grT = setTimeout(() => s.ready && groupsReport(s), 45e3);
       log('linked/open', agent);
       if (s.pairJob || s.pairPhone) { s.autoUntil = Date.now() + AUTO_PUSH_FOR; await jobDone(s.pairJob, 'done', { linked: true }); }
       s.pairJob = null; s.pairPhone = null;
@@ -260,7 +264,7 @@ async function start(agent) {
     for (const ch of chats || []) await addChat(s, ch);
     let n = 0;
     for (const m of messages || []) {
-      const jid = m.key?.remoteJid; if (skipJid(jid)) continue;
+      const jid = m.key?.remoteJid; if (/@g\.us$/.test(jid || '')) { await onGroupMessage(s, m); continue; } if (skipJid(jid)) continue;
       const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
       if (p) { addMsg(s, p, m); n++; }
     }
@@ -269,10 +273,10 @@ async function start(agent) {
   sock.ev.on('contacts.upsert', async cs => { for (const c of cs) await addContact(s, c); });
   sock.ev.on('contacts.update', async cs => { for (const c of cs) if (c.id) await addContact(s, c); });
   sock.ev.on('chats.upsert', async cs => { for (const c of cs) await addChat(s, c); });
-  sock.ev.on('chats.update', async cs => { for (const c of cs) if (c.id && (c.conversationTimestamp || c.pnJid)) await addChat(s, c); });
+  sock.ev.on('chats.update', async cs => { for (const c of cs) if (c.id && (c.conversationTimestamp || c.pnJid || 'archived' in c)) await addChat(s, c); });
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const m of messages || []) {
-      const jid = m.key?.remoteJid; if (skipJid(jid)) continue;
+      const jid = m.key?.remoteJid; if (/@g\.us$/.test(jid || '')) { await onGroupMessage(s, m); continue; } if (skipJid(jid)) continue;
       const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
       if (p) { put(s, p, { last: sec(m.messageTimestamp), push: m.key?.fromMe ? undefined : m.pushName }); addMsg(s, p, m); }
     }
@@ -342,6 +346,67 @@ async function runJob(j) {
   }
 }
 
+/* ---------- listing posts in followed WhatsApp groups ---------- */
+const JER = ["קטמון הישנה","המושבה הגרמנית","המושבה היוונית","הגבעה הצרפתית","הרובע היהודי","העיר העתיקה","קרית שמואל","קרית יובל","קרית משה","קרית מנחם","קרית היובל","רמת אשכול","רמת מוצא","רמת שרת","רמת דניה","רמת בית הכרם","רמת שלמה","בית הכרם","בית וגן","בית צפפא","גבעת שאול","גבעת מרדכי","גבעת המבתר","ארמון הנציב","מקור חיים","מקור ברוך","מרכז העיר","ימין משה","שערי חסד","מאה שערים","זכרון משה","עין כרם","נווה יעקב","פסגת זאב","ארזי הבירה","הר חומה","הר נוף","אבו תור","יפה נוף","תלפיות","ארנונה","רחביה","טלביה","בקעה","קטמונים","קטמון","גונן","נחלאות","מוסררה","ממילא","רסקו","רמות","גילה","פת","מלחה","גאולה","רוממה","סנהדריה","מנחת","מעלות דפנה","רמת גולדה"].sort((a, b) => b.length - a.length);
+function hoodOf(t) {
+  const x = ' ' + String(t || '').replace(/[,.()\-–|/]/g, ' ') + ' ';
+  for (const h of JER) for (const f of [h, h.replace(/^ה/, '')].filter(f => f.length > 1)) if (new RegExp(`[\\sבל]${f}\\s`).test(x)) return h;
+  return null;
+}
+function priceFrom(t) {
+  let m = t.match(/(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:מיליון|מליון|million|מ['׳]\s)/i);
+  if (m) return Math.round(parseFloat(m[1].replace(',', '.')) * 1e6);
+  m = t.match(/(\d{1,3}(?:[,.\s]\d{3}){1,2})\s*(?:₪|ש["״]?ח|שקל|nis)/i) || t.match(/(?:₪|מחיר|price)[^\d]{0,12}(\d{1,3}(?:[,.\s]\d{3}){1,2}|\d{4,9})/i) || t.match(/(\d{1,3}(?:[,.]\d{3}){2,})/);
+  if (m) { const p = +m[1].replace(/[,.\s]/g, ''); return p >= 1500 ? p : null; }
+  return null;
+}
+const roomsFrom = t => { const m = t.match(/(\d(?:[.,]5)?)\s*(?:חדרים|חד['׳]|-?rooms?\b)/i); return m ? +m[1].replace(',', '.') : null; };
+const sqmFrom = t => { const m = t.match(/(\d{2,3})\s*(?:מ["״]ר|מטר|מ"ר|sqm|m2|m²)/i); return m ? +m[1] : null; };
+const TYPEX = [[/פנטהאוז|penthouse/i, 'פנטהאוז'], [/דופלקס|duplex/i, 'דופלקס'], [/דירת גן|garden/i, 'דירת גן'], [/קוטג|בית פרטי|וילה|villa|cottage/i, 'בית פרטי'], [/מגרש/i, 'מגרש'], [/משרד|חנות|מסחרי|commercial/i, 'מסחרי']];
+const typeFrom = t => { for (const [r, n] of TYPEX) if (r.test(t)) return n; return 'דירה'; };
+const LISTING_RE = /דיר|בית|נכס|פנטהאוז|דופלקס|מגרש|יחיד|קוטג|חדרים|חד['׳]|למכירה|להשכרה|למכור|להשכיר|for sale|for rent|apartment/i;
+const looksListing = t => (t.length >= 40 || (t.length >= 20 && priceFrom(t) && roomsFrom(t))) && LISTING_RE.test(t) && !!(priceFrom(t) || roomsFrom(t) || sqmFrom(t));
+let GROLES = {};            // group jid -> 'office' | 'market'
+const GQ = [], GSEEN = new Set(), GPEND = [];
+function groupMsg(s, m, phone) {
+  const jid = m.key?.remoteJid, id = m.key?.id; if (!jid || !id || GSEEN.has(id)) return;
+  const g = m.message || {}; const x = g.ephemeralMessage?.message || g;
+  const text = (x.conversation || x.extendedTextMessage?.text || x.imageMessage?.caption || x.videoMessage?.caption || '').trim();
+  if (!looksListing(text)) return;
+  const row = { group: jid, id, phone: phone || '', name: m.pushName || '', t: new Date(sec(m.messageTimestamp) * 1000).toISOString(), text: text.slice(0, 3000),
+    title: text.split('\n').map(l => l.replace(/[*_~]/g, '').trim()).find(l => l.length > 8)?.slice(0, 90) || '',
+    price: priceFrom(text), rooms: roomsFrom(text), sqm: sqmFrom(text), hood: hoodOf(text), type: typeFrom(text),
+    deal: /להשכרה|להשכיר|שכירות|for rent|לחודש/i.test(text) ? 'השכרה' : 'מכירה',
+    exclusive: /בלעדי|בבלעדיות|exclusive|exclusivit/i.test(text),
+    address: (text.match(/(?:רחוב|ברחוב|רח['׳])\s+([א-ת"'׳״ ]{2,20}?)\s+(\d{1,3})\b/) || []).slice(1).join(' ') || null };
+  if (GROLES[jid]) { GSEEN.add(id); GQ.push(row); }
+  else if (GPEND.length < 5000) GPEND.push(row); // roles not known yet (first link): kept for a while
+}
+async function onGroupMessage(s, m) {
+  const jid = m.key?.remoteJid; if (!/@g\.us$/.test(jid || '')) return;
+  const ph = await phoneOf(s, m.key?.participant, m.key?.participantAlt || m.key?.participantPn).catch(() => null);
+  groupMsg(s, m, ph);
+}
+async function groupsReport(s) {
+  try {
+    const all = await s.sock.groupFetchAllParticipating();
+    const rows = Object.values(all || {}).map(g => ({ jid: g.id, name: g.subject || '', size: g.size || g.participants?.length || 0, archived: !!s.archived?.has(g.id) }));
+    if (!rows.length) return;
+    GROLES = await rpc('wa_svc_groups', { p_token: TOKEN, p_agent: s.agent, p_rows: rows }) || GROLES;
+    log('groups', s.agent, rows.length, 'seen ·', Object.keys(GROLES).length, 'followed');
+    flushPending();
+  } catch (e) { log('groups', e.message); }
+}
+function flushPending() {
+  for (let i = GPEND.length - 1; i >= 0; i--) { const r = GPEND[i]; if (GROLES[r.group]) { if (!GSEEN.has(r.id)) { GSEEN.add(r.id); GQ.push(r); } GPEND.splice(i, 1); } }
+}
+async function groupFlush() {
+  if (!GQ.length) return;
+  const batch = GQ.splice(0, 50);
+  try { const n = await rpc('wa_svc_group_posts', { p_token: TOKEN, p_rows: batch }); log('group listings', n); }
+  catch (e) { log('group posts', e.message); GQ.unshift(...batch); }
+}
+
 /* ---------- AI reading of real-estate chats ---------- */
 const API = 'https://crm.kings-jerusalem.com/api/wa-extract';
 const RE_RE = /דיר|חדר|חד׳|חד'|מ"ר|מ״ר|מטר|מיליון|מליון|₪|ש"ח|שקל|תקציב|משכנת|נכס|פנטהאוז|קוטג|גינה|מרפסת|השכר|שכיר|למכיר|מכירה|לקנות|קנייה|מוכר|קונה|משכיר|שוכר|מתווך|תיווך|שכונ|רחביה|טלביה|קטמון|בקעה|ארנונה|תלפיות|נחלאות|גילה|רמות|הכרם|מושבה|רפאים|קריית|שערי חסד|apartment|rent|buy|sell|flat|rooms|sqm|million/i;
@@ -408,6 +473,10 @@ async function main() {
   probe().then(c => log('probe result', c ? c.name : 'NONE')).catch(e => log('probe failed', e.message));
   let lastAuto = 0;
   setInterval(aiTick, 60e3);
+  setInterval(groupFlush, 20e3);
+  setInterval(() => rpc('wa_svc_group_roles', { p_token: TOKEN }).then(r => { if (r) { GROLES = r; flushPending(); } }).catch(() => { }), 120e3);
+  setInterval(() => { for (const s of S.values()) if (s.ready) groupsReport(s); }, 6 * 3600e3);
+  rpc('wa_svc_group_roles', { p_token: TOKEN }).then(r => { if (r) GROLES = r; }).catch(() => { });
   for (;;) {
     try {
       const r = await rpc('wa_svc_poll', { p_token: TOKEN, p_version: VERSION, p_log: logDirty ? LOG.join('\n') : null });
