@@ -191,3 +191,9 @@ grant execute on function public.wa_request(text, text, text, boolean), public.w
 grant execute on function public.wa_svc_poll(text, text), public.wa_svc_link(text, text, jsonb), public.wa_svc_job(text, bigint, text, jsonb),
   public.wa_svc_contacts(text, text, jsonb, boolean), public.wa_svc_clear(text, text) to anon, authenticated;
 revoke all on function public.wa_svc_ok(text) from public, anon, authenticated;
+
+-- ---------- later the same day ----------
+-- bridge remote log + self-update: wa_bridge.log / want_version; wa_svc_poll(p_token, p_version, p_log) returns {jobs, linked, want}
+alter table public.wa_bridge add column if not exists log text, add column if not exists want_version text;
+-- wa_svc_contacts (p_final): the agent's existing clients whose phone matches a newer WhatsApp chat get a 'wachat'
+-- entry in crm_activities at the chat time, and crm_clients.last_contact_at moves to it (see migration whatsapp_sync_contact_log).

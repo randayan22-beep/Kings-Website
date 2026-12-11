@@ -332,6 +332,7 @@ function mustCheck(c, p) {
   return r;
 }
 function score(c, p) {
+  if (!seeks(c)) return -1;
   if (c.deal && p.deal && p.deal !== c.deal) return -1; let s = 0;
   const mc = mustCheck(c, p); if (mc.fail.length) return -1; s -= mc.unknown.length * 5;
   if (c.hoods?.length) { if (c.hoods.some(h => near(h, p.hood))) s += 40; else return -1; } else s += 20;
@@ -348,7 +349,7 @@ function mini(p, s, own) {
 function clientDetail(id) {
   const c = clients[id]; if (!c) return; const office = ranked(c, officeOpen()); const mk = ranked(c, MKT).sort((a, b) => (isNew(b[1], 7) ? 1 : 0) - (isNew(a[1], 7) ? 1 : 0) || b[0] - a[0]);
   sheet(`<div class="sh"><h2>${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-  <div class="meta">${[c.phone, 'סוכן: ' + (ag(c.agent)?.name || ''), c.source && 'מקור: ' + c.source, c.created && 'מאז ' + dmy(c.created)].filter(Boolean).map(esc).join(' · ')}</div>
+  <div class="meta">${[c.phone, 'סוכן: ' + (ag(c.agent)?.name || ''), c.source && 'מקור: ' + c.source, c.created && 'מאז ' + dmy(c.created), c.lastContact && 'שיחה אחרונה: ' + dmy(c.lastContact)].filter(Boolean).map(esc).join(' · ')}</div>
   <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><button class="btn sm" data-editcli="${esc(c.id)}">${ic('edit')}עריכה</button>${c.phone ? `<a class="btn sm" href="${wa(c.phone)}" target="_blank" rel="noopener">${ic('wa')}וואטסאפ ללקוח</a>` : ''}${readyFor(c).length ? `<button class="btn sm wa" data-rsend="${esc(c.id)}">${ic('wa')}${readyFor(c).length} נכסים מוכנים לשליחה</button>` : ''}</div>
   ${prefsBox(c)}
   ${activityBox(c.id)}
@@ -374,7 +375,7 @@ function viewClients() {
   <p class="count">${cs.length} לקוחות${isAdmin() ? ' · של כל הסוכנים' : ''}</p>
   ${cs.length ? `<div class="list">${cs.map(c => { const m = matches(c); return `<div class="lc" data-cli="${esc(c.id)}"><span class="av" style="background:${avColor(c.id)};width:42px;height:42px">${esc(initials(c.name))}</span><div class="grow">
    <b>${esc(c.name)}</b> <span class="meta">· ${esc(ag(c.agent)?.name || '')}</span>
-   <div class="meta">${[c.deal, c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', (c.hoods || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
+   <div class="meta">${[rolesTxt(c), c.budget && 'עד ' + money(c.budget), c.rooms && c.rooms + '+ חד׳', (c.hoods || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
    ${c.notes ? `<div class="txt">${esc(c.notes)}</div>` : ''}
    <div class="meta"><span class="matchn">${m.length} מהמשרד · ${ranked(c, MKT).length} מהשוק${(() => { const n = ranked(c, fresh).length; return n ? ` · <b class="b b-new">${n} חדשים השבוע</b>` : ''; })()}</span></div></div></div>`; }).join('')}</div>`
     : '<div class="empty">עוד אין לקוחות. הוסיפו לקוח עם תקציב, שכונות וחדרים, והמערכת תציג נכסים מתאימים מהמשרד ומהשוק.</div>'}
@@ -409,6 +410,8 @@ function guessFields(c) {
   m = t.match(/(\d(?:[.,]5)?)\s*(?:חד|ח['׳]|rooms?\b)/i); if (m) o.rooms = m[1].replace(',', '.');
   o.deal = /שוכר|לשכור|שכירות|להשכרה|renter|tenant|\brent\b/i.test(t) ? 'השכרה' : 'מכירה';
   o.role = (ROLE.find(([, re]) => re.test(t)) || [])[0] || '';
+  const RM = { 'קונה': 'לקנות', 'משקיע': 'לקנות', 'מוכר': 'למכור', 'שוכר': 'לשכור', 'משכיר': 'להשכיר' };
+  o.roles = [...new Set(ROLE.filter(([, re]) => re.test(t)).map(([k]) => RM[k]))]; if (!o.roles.length) o.roles = [o.deal === 'השכרה' ? 'לשכור' : 'לקנות'];
   for (const x of TYPES.slice(1)) if (t.includes(x)) { o.type = x; break; }
   // "משה קונה 4 חד רחביה" → "משה"; keep the full contact name if nothing would remain
   let n = c.name; for (const k of [...KW, ...HOODS]) n = n.split(k).join(' ');
@@ -508,23 +511,20 @@ function impCard() {
    ${[c.org, c.title, c.note, c.cats].filter(Boolean).map(x => `<div class="meta">${hl(x)}</div>`).join('')}
    ${c.broker ? '<p class="late" style="margin:6px 0 0">נראה כמו מתווך ולא לקוח</p>' : ''}</div>
   <form class="form" id="impform">
-   <label>שם<input name="name" required value="${esc(g.name)}"></label><label>טלפון<input name="phone" type="tel" dir="ltr" value="${esc(c.tel)}"></label>
-   <label>מחפש<select name="deal">${['מכירה', 'השכרה'].map(x => `<option ${g.deal === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-   <label>תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(g.budget || '')}"></label>
-   <label>חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(g.rooms || '')}"></label>
-   <label>סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${g.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-   ${g.hoods.length ? `<div class="full" style="display:flex;flex-wrap:wrap;gap:6px">${g.hoods.map(h => `<label class="chip on" style="display:inline-flex;align-items:center"><input type="checkbox" name="hoods" value="${h}" checked hidden>${h}</label>`).join('')}</div>` : ''}
-   <label class="full">הערות<textarea name="notes" rows="2">${esc([g.role && `תפקיד: ${g.role}`, c.note].filter(Boolean).join(' · '))}</textarea></label>
+   ${cliFields({ name: g.name, phone: c.tel, deal: g.deal, roles: g.roles, budget: g.budget, rooms: g.rooms, type: g.type, hoods: g.hoods, agent: me, lastContact: c.last || null, notes: [g.role && `תפקיד: ${g.role}`, c.wa ? '' : c.note].filter(Boolean).join(' · ') })}
    <div class="full impbar"><button class="btn pri" type="submit">${ic('check')}הוספה כלקוח</button><button class="btn" type="button" data-a="impSkip">לא לקוח</button>${IMP.i ? '<button class="btn q" type="button" data-a="impBack">הקודם</button>' : ''}</div>
   </form><p class="note" style="text-align:center">נשארו ${left} · <button class="lnk" data-a="impStop">לסיים כאן</button></p></div>`);
+  rolesSync($('#impform'));
   $('#sheet').dataset.imptel = c.tel;
 }
 async function impSave(f) {
-  const fd = new FormData(f), d = Object.fromEntries(fd), c = IMP.list[IMP.i];
+  const c = IMP.list[IMP.i];
   const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  const row = { id, agent_key: me, name: d.name.trim(), phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, source: c?.wa ? 'וואטסאפ' : 'אנשי קשר', updated_at: new Date().toISOString() };
+  const { row, lastc } = cliRow(f, id, null, c?.wa ? 'וואטסאפ' : 'אנשי קשר');
   const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
-  clients[id] = fromCli(data); c.done = 'add'; waMark(c, 'added'); IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
+  clients[id] = fromCli(data);
+  if (lastc) await setLastContact(id, lastc, c?.wa && lastc === isoDay(c.last) ? 'wachat' : 'contact', c?.wa && lastc === isoDay(c.last) ? 'לפי הוואטסאפ' : '').catch(e => fail(e, 'תאריך השיחה לא נשמר'));
+  c.done = 'add'; waMark(c, 'added'); IMP.added++; IMP.i++; impCard(); toast(`${row.name} נוסף/ה`);
 }
 /* ---------- WhatsApp sync ----------
    The agent links their WhatsApp once with a pairing code (Linked devices → link with phone number) to the bridge
@@ -694,6 +694,7 @@ function voiceApply(box, { kind, text, fields: f = {} }) {
   const set = (name, v, force) => { const el = form.elements[name]; if (!el || v == null || v === '') return; if (!force && el.value && el.tagName !== 'SELECT') return; el.value = v; el.classList.add('vfill'); filled.push(L[name] || name); };
   for (const k of ['name', 'phone', 'budget', 'rooms', 'title', 'hood', 'address', 'price', 'sqm', 'floor']) set(k, f[k]);
   for (const k of ['deal', 'type']) if (f[k] && [...(form.elements[k]?.options || [])].some(o => o.value === f[k])) set(k, f[k], true);
+  if (kind === 'client' && f.deal && form.querySelector('input[name=roles]')) { const want = f.deal === 'השכרה' ? 'לשכור' : 'לקנות'; form.querySelectorAll('input[name=roles]').forEach(x => { if (x.value === want && !x.checked) { x.checked = true; x.closest('.chip').classList.add('on'); } }); rolesSync(form); filled.push('סוג עסקה'); }
   if (kind === 'client' && f.hoods?.length) { for (const h of f.hoods) hoodAdd(form, h); filled.push('שכונות'); }
   if (kind === 'property' && typeof f.exclusive === 'boolean' && form.elements.exclusive) { form.elements.exclusive.checked = f.exclusive; if (f.exclusive) filled.push('בלעדיות'); }
   const ta = form.elements[kind === 'client' ? 'notes' : 'desc'], add = kind === 'client' ? f.notes : f.desc;
@@ -724,24 +725,66 @@ function hoodSuggest(inp) {
   const r = q ? [...HOODS.filter(h => h.startsWith(q)), ...HOODS.filter(h => !h.startsWith(q) && h.includes(q))].filter(h => !shown.has(h)).slice(0, 6) : [];
   out.innerHTML = r.map(h => `<button type="button" data-hsug="${esc(h)}">${esc(h)}</button>`).join('') + (q && !HOODS.includes(q) && !r.length ? `<button type="button" data-hsug="${esc(q)}">הוספת "${esc(q)}"</button>` : '');
 }
+/* what the client wants – can be several at once (buys and also sells, etc.) */
+const ROLES = ['לקנות', 'לשכור', 'למכור', 'להשכיר'];
+const rolesOf = c => c?.prefs?.roles?.length ? c.prefs.roles : c?.roles?.length ? c.roles : [c?.deal === 'השכרה' ? 'לשכור' : 'לקנות'];
+const seeks = c => rolesOf(c).some(r => r === 'לקנות' || r === 'לשכור');
+const rolesTxt = c => 'רוצה ' + rolesOf(c).join(' + ');
+const SELL_F = [['hood', 'שכונה'], ['addr', 'כתובת'], ['type', 'סוג'], ['rooms', 'חדרים'], ['sqm', 'מ״ר'], ['floor', 'קומה'], ['price', 'מחיר מבוקש'], ['desc', 'פרטים']];
+const sellTxt = sp => sp ? SELL_F.filter(([k]) => sp[k]).map(([k, l]) => k === 'price' ? 'מבקש ' + money(sp[k]) : k === 'rooms' ? sp[k] + ' חד׳' : k === 'sqm' ? sp[k] + ' מ״ר' : k === 'floor' ? 'קומה ' + sp[k] : sp[k]).join(' · ') : '';
+function rolesSync(form) {
+  if (!form) return; const r = [...form.querySelectorAll('input[name=roles]:checked')].map(x => x.value);
+  const buy = !r.length || r.includes('לקנות') || r.includes('לשכור'), sell = r.includes('למכור') || r.includes('להשכיר');
+  form.querySelectorAll('[data-sec=buy]').forEach(el => el.hidden = !buy); form.querySelectorAll('[data-sec=sell]').forEach(el => el.hidden = !sell);
+  const sp = form.querySelector('[data-sec=sell] h3, h3[data-sec=sell]'); if (sp) sp.textContent = r.includes('להשכיר') && !r.includes('למכור') ? 'הנכס שהוא משכיר' : 'הנכס שלו';
+}
+/* every client detail, editable – shared by "new/edit client" and by the one-by-one import card */
+const isoDay = d => d ? new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) : '';
+const cliFields = c => { const R = rolesOf(c), sp = c.prefs?.sell || c.sell || {}; return `<label>שם<input name="name" required value="${esc(c.name || '')}"></label><label>טלפון<input name="phone" type="tel" dir="ltr" value="${esc(c.phone || '')}"></label>
+  <fieldset class="full pfx"><legend>מה הלקוח רוצה (אפשר כמה)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${ROLES.map(x => `<label class="chip ${R.includes(x) ? 'on' : ''}" style="display:inline-flex;align-items:center"><input type="checkbox" name="roles" value="${x}" ${R.includes(x) ? 'checked' : ''} hidden>${x}</label>`).join('')}</div></fieldset>
+  <label>סוכן מטפל<select name="agent" ${isAdmin() ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${(c.agent || me) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+  <label>שיחה אחרונה איתו<input name="lastc" type="date" max="${isoDay(new Date())}" value="${esc(isoDay(c.lastContact))}"></label>
+  <h3 class="full csec" data-sec="buy">מה הוא מחפש</h3>
+  <label data-sec="buy">תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(c.budget || '')}"></label><label data-sec="buy">חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(c.rooms || '')}"></label>
+  <label data-sec="buy">סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${c.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+  <div class="full" data-sec="buy">${hoodPicker(c.hoods || [])}</div>
+  <fieldset class="full pfx" data-sec="buy"><legend>חשוב ללקוח</legend><div style="display:flex;gap:4px 14px;flex-wrap:wrap">${MUSTS.map(x => `<label class="chk"><input type="checkbox" name="must" value="${x}" ${(c.prefs?.must || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></fieldset>
+  <label class="full" data-sec="buy">מה לא מתאים לו<input name="avoid" value="${esc(c.prefs?.avoid || '')}" placeholder="למשל: רחוב סואן, קומה ראשונה, בלי מעלית"></label>
+  <label data-sec="buy">מתי צריך להיכנס<input name="when" value="${esc(c.prefs?.when || '')}" placeholder="מיידי / עד הקיץ / גמיש"></label>
+  <label data-sec="buy">מימון<input name="finance" value="${esc(c.prefs?.finance || '')}" placeholder="משכנתא מאושרת / הון עצמי / מוכר דירה"></label>
+  <h3 class="full csec" data-sec="sell">הנכס שלו</h3>
+  <label data-sec="sell">שכונה<input name="s_hood" list="hoodlist" value="${esc(sp.hood || '')}"></label><label data-sec="sell">כתובת<input name="s_addr" value="${esc(sp.addr || '')}"></label>
+  <label data-sec="sell">סוג<select name="s_type"><option value=""></option>${TYPES.map(x => `<option ${sp.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+  <label data-sec="sell">חדרים<input name="s_rooms" inputmode="decimal" value="${esc(sp.rooms || '')}"></label>
+  <label data-sec="sell">מ״ר<input name="s_sqm" inputmode="numeric" value="${esc(sp.sqm || '')}"></label><label data-sec="sell">קומה<input name="s_floor" inputmode="numeric" value="${esc(sp.floor ?? '')}"></label>
+  <label data-sec="sell">מחיר מבוקש (₪)<input name="s_price" inputmode="numeric" value="${esc(sp.price || '')}"></label>
+  <label class="full" data-sec="sell">פרטים על הנכס<textarea name="s_desc" rows="2" placeholder="מצב, מרפסות, חניה, מתי מתפנה, בלעדיות…">${esc(sp.desc || '')}</textarea></label>
+  <label class="full">הערות<textarea name="notes">${esc(c.notes || '')}</textarea></label>
+  <datalist id="hoodlist">${HOODS.map(h => `<option value="${esc(h)}">`).join('')}</datalist>`; };
+/* form → crm_clients row (+ the "last talked" date, returned separately) */
+function cliRow(f, id, old, source) {
+  const fd = new FormData(f), d = Object.fromEntries(fd);
+  const roles = fd.getAll('roles'), num = v => +String(v || '').replace(/[^\d.]/g, '') || null;
+  const deal = roles.includes('לקנות') && !roles.includes('לשכור') ? 'מכירה' : roles.includes('לשכור') && !roles.includes('לקנות') ? 'השכרה' : roles.length ? null : 'מכירה';
+  const sellOn = roles.includes('למכור') || roles.includes('להשכיר');
+  const sell = sellOn ? Object.fromEntries(Object.entries({ hood: (d.s_hood || '').trim(), addr: (d.s_addr || '').trim(), type: d.s_type || '', rooms: num(d.s_rooms), sqm: num(d.s_sqm), floor: d.s_floor === '' || d.s_floor == null ? null : +d.s_floor, price: num(d.s_price), desc: (d.s_desc || '').trim() }).filter(([, v]) => v !== '' && v != null)) : (old?.prefs?.sell || null);
+  const row = { id, agent_key: isAdmin() ? (d.agent || old?.agent || me) : (old?.agent || me), name: d.name.trim(), phone: d.phone || null, deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, prefs: { ...(old?.prefs || {}), must: fd.getAll('must'), avoid: (d.avoid || '').trim(), when: (d.when || '').trim(), finance: (d.finance || '').trim(), roles: roles.length ? roles : ['לקנות'], sell }, source: old?.source || source || 'CRM', updated_at: new Date().toISOString() };
+  return { row, lastc: d.lastc || '' };
+}
+/* a date typed by hand ("last talked") → contact log entry + last_contact_at, only when it changed */
+async function setLastContact(cid, day, kind = 'contact', note = '') {
+  const c = clients[cid]; if (!c || !day || day === isoDay(c.lastContact)) return;
+  const at = day === isoDay(new Date()) ? new Date().toISOString() : new Date(day + 'T12:00:00+02:00').toISOString();
+  await logActivity(cid, kind, note, [], null, at);
+}
 function clientSheet(id, pre) {
   const c = id ? clients[id] : { agent: me, deal: 'מכירה', hoods: [], ...(pre || {}) };
   sheet(`<div class="sh"><h2>${id ? 'עריכת לקוח' : 'לקוח חדש'}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   ${voiceBox('client')}
-  <form class="form" id="cform"><label>שם<input name="name" required value="${esc(c.name || '')}"></label><label>טלפון<input name="phone" type="tel" dir="ltr" value="${esc(c.phone || '')}"></label>
-  <label>מחפש<select name="deal">${['מכירה', 'השכרה'].map(x => `<option ${c.deal === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-  <label>תקציב עד (₪)<input name="budget" inputmode="numeric" value="${esc(c.budget || '')}"></label><label>חדרים לפחות<input name="rooms" inputmode="decimal" value="${esc(c.rooms || '')}"></label>
-  <label>סוג נכס<select name="type"><option value="">הכל</option>${TYPES.map(x => `<option ${c.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-  <label>סוכן מטפל<select name="agent" ${isAdmin() ? '' : 'disabled'}>${A.map(a => `<option value="${a.id}" ${c.agent === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
-  ${hoodPicker(c.hoods || [])}
-  <fieldset class="full pfx"><legend>חשוב ללקוח</legend><div style="display:flex;gap:4px 14px;flex-wrap:wrap">${MUSTS.map(x => `<label class="chk"><input type="checkbox" name="must" value="${x}" ${(c.prefs?.must || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></fieldset>
-  <label class="full">מה לא מתאים לו<input name="avoid" value="${esc(c.prefs?.avoid || '')}" placeholder="למשל: רחוב סואן, קומה ראשונה, בלי מעלית"></label>
-  <label>מתי צריך להיכנס<input name="when" value="${esc(c.prefs?.when || '')}" placeholder="מיידי / עד הקיץ / גמיש"></label>
-  <label>מימון<input name="finance" value="${esc(c.prefs?.finance || '')}" placeholder="משכנתא מאושרת / הון עצמי / מוכר דירה"></label>
-  <label class="full">הערות<textarea name="notes">${esc(c.notes || '')}</textarea></label>
+  <form class="form" id="cform">${cliFields(c)}
   ${id ? '' : '<label class="chk full"><input type="checkbox" name="plan" checked>להפעיל תוכנית מעקב "לקוח חדש" (הודעת היכרות היום, נכסים ביום 2, שיחה ביום 7, בדיקה ביום 21)</label>'}
   <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
-  const s = $('#sheet'); s.dataset.cid = id || ''; s.dataset.csrc = pre?.source || '';
+  const s = $('#sheet'); s.dataset.cid = id || ''; s.dataset.csrc = pre?.source || ''; rolesSync($('#cform'));
 }
 
 /* ---------- market ---------- */
@@ -1506,7 +1549,7 @@ const PLANS = {
     { d: 2, title: 'לשלוח נכסים מתאימים', action: 'send' },
     { d: 10, title: 'שיחת טלפון', action: 'call' }] },
 };
-const ACT_LABEL = { call: 'שיחה', whatsapp: 'הודעה', meeting: 'פגישה', viewing: 'ביקור בנכס', sent: 'נשלחו נכסים', note: 'הערה' };
+const ACT_LABEL = { call: 'שיחה', whatsapp: 'הודעה', meeting: 'פגישה', viewing: 'ביקור בנכס', sent: 'נשלחו נכסים', note: 'הערה', wachat: 'שיחה בוואטסאפ', contact: 'היה קשר' };
 let TASKS = [], ACTS = [], SENT = new Map(), TV = { as: '' };
 const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -1539,14 +1582,15 @@ async function startPlan(cid, plan, extra = {}) {
   const { data, error } = await sb.from('crm_tasks').insert(rows).select();
   if (error) throw error; TASKS.push(...(data || []));
 }
-async function logActivity(cid, kind, note = '', items = [], propId = null) {
+async function logActivity(cid, kind, note = '', items = [], propId = null, at = null) {
   const c = clients[cid]; if (!c) return;
-  const row = { client_id: cid, agent_key: c.agent, kind, note: note || null, items, property_id: propId };
+  const row = { client_id: cid, agent_key: c.agent, kind, note: note || null, items, property_id: propId, ...(at ? { created_at: at } : {}) };
   const { data, error } = await sb.from('crm_activities').insert(row).select().single(); if (error) throw error;
-  ACTS.unshift(data || { ...row, created_at: new Date().toISOString() });
-  if (CLOG.has(cid)) CLOG.get(cid).unshift(data || { ...row, created_at: new Date().toISOString() });
-  const now = new Date().toISOString(); c.lastContact = now;
-  await sb.from('crm_clients').update({ last_contact_at: now }).eq('id', cid);
+  const rec = data || { ...row, created_at: at || new Date().toISOString() }, byDate = (a, b) => String(b.created_at).localeCompare(String(a.created_at));
+  ACTS.unshift(rec); ACTS.sort(byDate);
+  if (CLOG.has(cid)) { CLOG.get(cid).unshift(rec); CLOG.get(cid).sort(byDate); }
+  const when = rec.created_at;
+  if (!c.lastContact || when > c.lastContact) { c.lastContact = when; await sb.from('crm_clients').update({ last_contact_at: when }).eq('id', cid); }
 }
 async function closeTasks(ids, status = 'done') {
   if (!ids.length) return;
@@ -1743,7 +1787,7 @@ async function cliHistory(cid) {
 }
 function prefsBox(c) {
   const P = c.prefs || {}; const row = (k, v) => v ? `<div class="mrow"><span class="meta" style="min-width:92px">${k}</span><span class="grow">${esc(v)}</span></div>` : '';
-  const body = [row('מחפש', c.deal), row('תקציב', c.budget ? 'עד ' + money(c.budget) : ''), row('חדרים', c.rooms ? c.rooms + ' ומעלה' : ''), row('סוג נכס', c.type), row('שכונות', (c.hoods || []).join(', ')),
+  const body = [row('רוצה', rolesOf(c).join(' + ')), row('הנכס שלו', sellTxt(P.sell)), row('תקציב', c.budget ? 'עד ' + money(c.budget) : ''), row('חדרים', c.rooms ? c.rooms + ' ומעלה' : ''), row('סוג נכס', c.type), row('שכונות', (c.hoods || []).join(', ')),
     P.must?.length ? `<div class="mrow"><span class="meta" style="min-width:92px">חשוב לו</span><span class="grow">${P.must.map(x => `<span class="b b-site">${esc(x)}</span>`).join(' ')}</span></div>` : '',
     row('לא מתאים', P.avoid), row('כניסה', P.when), row('מימון', P.finance)].join('');
   return `<div class="box"><div class="row"><h3 class="grow" style="margin:0">העדפות</h3><button class="btn sm q" data-editcli="${esc(c.id)}">${ic('edit')}עדכון</button></div>
@@ -1789,6 +1833,7 @@ function logSheet(cid, kind) {
   sheet(`<div class="sh"><h2>${esc(ACT_LABEL[kind])} · ${esc(c.name)}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
    <form id="logform" class="form">${kind === 'viewing' ? `<label class="full">באיזה נכס?<select name="prop"><option value="">נכס מחוץ למשרד / לא ברשימה</option>${officeOpen().map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></label>` : ''}
    <label class="full">${kind === 'note' ? 'הערה' : 'מה עלה? (לא חובה)'}<textarea name="note" ${kind === 'note' ? 'required' : ''}></textarea></label>
+   ${kind === 'note' ? '' : `<label>מתי<input name="at" type="date" max="${isoDay(new Date())}" value="${isoDay(new Date())}"></label>`}
    ${kind === 'viewing' ? '<p class="note full" style="margin:0">ייפתחו משימות: מחר – לשאול איך היה, ביום 3 – נכסים דומים, ביום 14 – שיחת החלטה.</p>' : ''}
    <div class="full"><button class="btn pri" type="submit">שמירה</button></div></form></div>`);
   const s = $('#sheet'); s.dataset.lc = cid; s.dataset.lk = kind;
@@ -2067,7 +2112,8 @@ document.addEventListener('change', async e => {
     }
     if (t.id === 'impFile' && t.files[0]) { const f = t.files[0]; if (f.size > 30e6) return toast('הקובץ גדול מדי'); const txt = await f.text(); const list = /BEGIN:VCARD/i.test(txt) ? parseVcf(txt) : parseCsv(txt); if (!list.length) return toast('לא נמצאו אנשי קשר בקובץ'); loadContacts(list); return; }
     if (t.id === 'photoIn') { for (const f of [...t.files].slice(0, 20)) { const b = await shrink(f); if (b) draft.push({ blob: b, blobUrl: URL.createObjectURL(b) }); } renderThumbs(); t.value = ''; }
-    if (t.name === 'hoods' || t.name === 'co' || t.name === 'types' || t.name === 'srcs') t.closest('.chip').classList.toggle('on', t.checked);
+    if (t.name === 'hoods' || t.name === 'co' || t.name === 'types' || t.name === 'srcs' || t.name === 'roles') t.closest('.chip').classList.toggle('on', t.checked);
+    if (t.name === 'roles') rolesSync(t.form);
     const pid = s.dataset.pid; if (!pid) return; const p = { ...props[pid] };
     if (t.dataset.toggle) { p.onSite = t.checked; await saveProp(p); detail(pid); render(); toast(t.checked ? 'פורסם באתר' : 'הוסר מהאתר'); }
     if (t.dataset.field) { p[t.dataset.field] = t.value; await saveProp(p); render(); toast('עודכן'); }
@@ -2115,7 +2161,8 @@ document.addEventListener('submit', async e => {
     }
     if (f.id === 'logform') {
       const cid = s.dataset.lc, kind = s.dataset.lk, prop = f.elements.prop?.value || null, note = f.elements.note.value.trim();
-      await logActivity(cid, kind, note, [], prop);
+      const day = f.elements.at?.value || '';
+      await logActivity(cid, kind, note, [], prop, day && day !== isoDay(new Date()) ? new Date(day + 'T12:00:00+02:00').toISOString() : null);
       if (kind === 'viewing') { await startPlan(cid, 'viewing', { propId: prop }); if (prop && !sentSet(cid).has(prop)) await markSent(cid, [prop], 'viewed'); }
       clientDetail(cid); render(); toast(kind === 'viewing' ? 'נרשם, ותוכנית "אחרי ביקור" הופעלה' : 'נרשם'); return;
     }
@@ -2164,10 +2211,10 @@ document.addEventListener('submit', async e => {
     if (f.id === 'impform') { await impSave(f); return; }
     if (f.id === 'waform') { await waPair(f); return; }
     if (f.id === 'cform') {
-      const fd = new FormData(f); const d = Object.fromEntries(fd); const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
-      const row = { id, agent_key: isAdmin() ? d.agent : (old?.agent || me), name: d.name, phone: d.phone || null, deal: d.deal, budget: +String(d.budget).replace(/\D/g, '') || null, rooms: d.rooms ? +String(d.rooms).replace(',', '.') : null, type: d.type || null, hoods: fd.getAll('hoods'), notes: d.notes || null, prefs: { ...(old?.prefs || {}), must: fd.getAll('must'), avoid: (d.avoid || '').trim(), when: (d.when || '').trim(), finance: (d.finance || '').trim() }, source: old?.source || s.dataset.csrc || 'CRM', updated_at: new Date().toISOString() };
+      const id = s.dataset.cid || 'c' + Date.now().toString(36); const old = clients[id];
+      const { row, lastc } = cliRow(f, id, old, s.dataset.csrc);
       const { data, error } = await sb.from('crm_clients').upsert(row).select().single(); if (error) throw error;
-      clients[id] = fromCli(data); if (!old && f.elements.plan?.checked) { try { await startPlan(id, 'new'); } catch (e) { fail(e, 'התוכנית לא נפתחה'); } }
+      clients[id] = fromCli(data); await setLastContact(id, lastc); if (!old && f.elements.plan?.checked) { try { await startPlan(id, 'new'); } catch (e) { fail(e, 'התוכנית לא נפתחה'); } }
       closeSheet(); render(); toast(old ? 'הלקוח נשמר' : (f.elements.plan?.checked ? 'הלקוח נוסף, והמשימה הראשונה מחכה בלשונית "היום"' : 'הלקוח נוסף')); return;
     }
   } catch (err) { fail(err, 'השמירה נכשלה'); } finally { if (btn) btn.disabled = false; }
