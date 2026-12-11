@@ -197,3 +197,5 @@ revoke all on function public.wa_svc_ok(text) from public, anon, authenticated;
 alter table public.wa_bridge add column if not exists log text, add column if not exists want_version text;
 -- wa_svc_contacts (p_final): the agent's existing clients whose phone matches a newer WhatsApp chat get a 'wachat'
 -- entry in crm_activities at the chat time, and crm_clients.last_contact_at moves to it (see migration whatsapp_sync_contact_log).
+-- AI reading of chats (migration whatsapp_chat_ai): wa_contacts.ai/ai_at/ai_upto; wa_bridge.ai_day/ai_neurons/ai_cap/ai_chats;
+-- wa_svc_ai_left, wa_svc_ai_save, wa_svc_done_phones (bridge); wa_ai_usage (management); allow_admin always true.

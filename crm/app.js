@@ -463,9 +463,9 @@ function loadContacts(list, picked = false, wa = false) {
     if (have.has(k)) { dup++; continue; }
     IMP.all.push(scoreContact({ ...c, name: c.name || telNice(tel), tel: telNice(tel), recent: !!c.last && Date.now() - Date.parse(c.last) < 90 * 864e5 }));
   }
-  IMP.all.sort(wa ? (a, b) => b.score - a.score || String(b.last || '').localeCompare(String(a.last || '')) : (a, b) => b.score - a.score || a.name.localeCompare(b.name, 'he'));
+  IMP.all.sort(wa ? (a, b) => (b.ai?.client ? 1 : 0) - (a.ai?.client ? 1 : 0) || b.score - a.score || String(b.last || '').localeCompare(String(a.last || '')) : (a, b) => b.score - a.score || a.name.localeCompare(b.name, 'he'));
   Object.assign(IMP, { mode: picked ? 'all' : 'sug', i: 0, added: 0, skipped: 0, q: '', dup, nophone, picked, wa });
-  IMP.list = picked ? IMP.all : IMP.all.filter(c => c.score > 0 || (wa && c.recent));
+  IMP.list = picked ? IMP.all : IMP.all.filter(c => c.ai ? c.ai.client : (c.score > 0 || (wa && c.recent)));
   importOverview();
 }
 function importSheet() {
@@ -487,7 +487,7 @@ function importOverview() {
   const n = IMP.list.length, all = IMP.all.length;
   const extra = [IMP.dup && `${IMP.dup} כבר ב-CRM`, IMP.nophone && `${IMP.nophone} בלי טלפון`].filter(Boolean).join(' · ');
   sheet(`<div class="sh"><h2>ייבוא הלקוחות שלי</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
-  ${IMP.picked ? `<p><b>${n}</b> אנשי קשר נבחרו.</p>` : IMP.wa ? `<p style="margin-top:0"><b>${all}</b> אנשי קשר חדשים מהוואטסאפ · <b>${n}</b> מוצעים</p><p class="note">מוצעים: מי שבשם שלו יש מילה כמו קונה, דירה או שכונה, ומי שדיברת איתו ב-3 החודשים האחרונים (החדשים קודם). את השאר אפשר לחפש למטה.</p>` : `<p style="margin-top:0"><b>${all}</b> אנשי קשר בקובץ · <b>${n}</b> נראים כמו לקוחות</p>`}
+  ${IMP.picked ? `<p><b>${n}</b> אנשי קשר נבחרו.</p>` : IMP.wa ? `<p style="margin-top:0"><b>${all}</b> אנשי קשר חדשים מהוואטסאפ · <b>${n}</b> מוצעים${IMP.all.some(c => c.ai) ? ` · 🤖 ${IMP.all.filter(c => c.ai?.client).length} זוהו מהשיחות כלקוחות` : ''}</p><p class="note">${IMP.all.some(c => c.ai) ? 'לקוחות שה-AI זיהה מהשיחות מופיעים ראשונים, עם הפרטים כבר ממולאים (בצהוב) – רק לבדוק ולאשר. ' : ''}מוצעים גם: מי שבשם שלו יש מילה כמו קונה, דירה או שכונה, ומי שדיברת איתו ב-3 החודשים האחרונים. את השאר אפשר לחפש למטה.</p>` : `<p style="margin-top:0"><b>${all}</b> אנשי קשר בקובץ · <b>${n}</b> נראים כמו לקוחות</p>`}
   ${extra ? `<p class="note">${extra} – לא יוצגו.</p>` : ''}
   ${n ? `<button class="btn pri" style="width:100%;justify-content:center" data-a="impGo">לעבור עליהם אחד־אחד</button>` : `<p class="note">לא נמצא איש קשר עם מילים שמרמזות על לקוח. אפשר לחפש למטה בכל אנשי הקשר.</p>`}
   ${IMP.wa ? `<p class="note">${ic('wa')} מחובר לוואטסאפ · <button class="lnk" data-a="waManage">הגדרות וניתוק</button></p>` : ''}
@@ -497,6 +497,19 @@ function impResults() {
   const q = IMP.q.trim(); if (!q) return '<p class="note" style="padding:4px 0">הקלידו כדי למצוא איש קשר שלא הוצע.</p>';
   const r = IMP.all.filter(c => (c.text + ' ' + c.tel).includes(q) || telKey(c.tel).includes(q.replace(/\D/g, '') || '#')).slice(0, 30);
   return r.map(c => `<div class="mrow" data-impone="${esc(c.tel)}" style="cursor:pointer"><div class="grow"><b>${esc(c.name)}</b><div class="meta" dir="ltr" style="text-align:right">${esc(c.tel)}</div></div>${c.done ? `<span class="meta">${c.done === 'add' ? 'נוסף ✓' : 'דולג'}</span>` : '<span class="chev">›</span>'}</div>`).join('') || '<p class="note" style="padding:4px 0">לא נמצא.</p>';
+}
+/* what the AI read from the WhatsApp chat goes into the card; the agent only checks and approves */
+function impPre(c, g) {
+  const a = c.ai || {};
+  return { name: g.name, phone: c.tel, deal: g.deal, roles: a.roles?.length ? a.roles : g.roles, budget: a.budget || g.budget, rooms: a.rooms || g.rooms, type: a.type || g.type,
+    hoods: [...new Set([...(a.hoods || []), ...g.hoods])], agent: me, lastContact: c.last || null,
+    prefs: { must: a.must || [], avoid: a.avoid || '', when: a.when || '', finance: a.finance || '', sell: a.sell || null, roles: a.roles?.length ? a.roles : g.roles },
+    notes: [a.summary && `מהשיחה: ${a.summary}`, g.role && `תפקיד: ${g.role}`, c.wa ? '' : c.note].filter(Boolean).join(' · ') };
+}
+function aiMark(form, a) {
+  const on = (n, v) => { if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) form.elements[n]?.classList?.add('vfill'); };
+  on('budget', a.budget); on('rooms', a.rooms); on('type', a.type); on('avoid', a.avoid); on('when', a.when); on('finance', a.finance); on('notes', a.summary);
+  for (const k of ['hood', 'addr', 'type', 'rooms', 'sqm', 'floor', 'price', 'desc']) on('s_' + k, a.sell?.[k]);
 }
 function impCard() {
   while (IMP.i < IMP.list.length && IMP.list[IMP.i].done) IMP.i++;
@@ -509,12 +522,12 @@ function impCard() {
   sheet(`<div class="sh"><h2>${IMP.i + 1} מתוך ${IMP.list.length}</h2><button class="x" data-a="close" aria-label="סגירה">×</button></div><div class="sb">
   <div class="impc"><div class="meta">באנשי הקשר: <b style="color:var(--ink)">${hl(c.name)}</b></div>
    ${[c.org, c.title, c.note, c.cats].filter(Boolean).map(x => `<div class="meta">${hl(x)}</div>`).join('')}
-   ${c.broker ? '<p class="late" style="margin:6px 0 0">נראה כמו מתווך ולא לקוח</p>' : ''}</div>
+   ${c.broker || c.ai?.who === 'מתווך' ? '<p class="late" style="margin:6px 0 0">נראה כמו מתווך ולא לקוח</p>' : ''}</div>
   <form class="form" id="impform">
-   ${cliFields({ name: g.name, phone: c.tel, deal: g.deal, roles: g.roles, budget: g.budget, rooms: g.rooms, type: g.type, hoods: g.hoods, agent: me, lastContact: c.last || null, notes: [g.role && `תפקיד: ${g.role}`, c.wa ? '' : c.note].filter(Boolean).join(' · ') })}
+   ${cliFields(impPre(c, g))}
    <div class="full impbar"><button class="btn pri" type="submit">${ic('check')}הוספה כלקוח</button><button class="btn" type="button" data-a="impSkip">לא לקוח</button>${IMP.i ? '<button class="btn q" type="button" data-a="impBack">הקודם</button>' : ''}</div>
   </form><p class="note" style="text-align:center">נשארו ${left} · <button class="lnk" data-a="impStop">לסיים כאן</button></p></div>`);
-  rolesSync($('#impform'));
+  rolesSync($('#impform')); if (c.ai) aiMark($('#impform'), c.ai);
   $('#sheet').dataset.imptel = c.tel;
 }
 async function impSave(f) {
@@ -624,15 +637,16 @@ async function waTick() {
 async function waReview() {
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('wa_contacts').select('phone,name,push_name,last_chat_at').eq('agent_key', me).eq('state', 'new').order('phone').range(from, from + 999);
+    const { data, error } = await sb.from('wa_contacts').select('phone,name,push_name,last_chat_at,ai').eq('agent_key', me).eq('state', 'new').order('phone').range(from, from + 999);
     if (error) throw error; rows.push(...data); if (data.length < 1000) break;
   }
   sb.rpc('wa_request', { p_kind: 'reviewed' }).then(() => waLoad().then(() => tab === 'clients' && render())).catch(() => { });
   if (!rows.length) return sheet(`<div class="sh"><h2>אין אנשי קשר חדשים</h2>${waX}</div><div class="sb"><p style="margin-top:0">כל אנשי הקשר מהוואטסאפ כבר עברו בדיקה. כשיתווספו חדשים – לוחצים שוב על "וואטסאפ".</p><p class="note"><button class="lnk" data-a="waManage">הגדרות וניתוק</button></p></div>`);
-  loadContacts(rows.map(r => ({ name: r.name || r.push_name || '', tels: ['+' + r.phone], org: '', title: r.push_name && r.name && r.push_name !== r.name ? 'השם בוואטסאפ: ' + r.push_name : '', note: r.last_chat_at ? 'שיחה אחרונה בוואטסאפ: ' + dmy(r.last_chat_at) : '', cats: '', last: r.last_chat_at, wa: r.phone })), false, true);
+  loadContacts(rows.map(r => ({ name: r.name || r.push_name || '', tels: ['+' + r.phone], ai: r.ai || null, org: r.ai?.summary ? '🤖 ' + r.ai.summary : '', title: r.push_name && r.name && r.push_name !== r.name ? 'השם בוואטסאפ: ' + r.push_name : '', note: r.last_chat_at ? 'שיחה אחרונה בוואטסאפ: ' + dmy(r.last_chat_at) : '', cats: '', last: r.last_chat_at, wa: r.phone })), false, true);
 }
 async function waManage() {
   waStop(); await waLoad().catch(() => { });
+  if (isAdmin()) { const { data } = await sb.rpc('wa_ai_usage'); WA.ai = data || null; }
   const l = waMine(), others = (WA.st.links || []).filter(x => x.agent_key !== me);
   const when = d => d ? new Date(d).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   const stHe = { linked: 'מחובר', pairing: 'בתהליך חיבור', unlinking: 'מתנתק', unlinked: 'לא מחובר', error: 'שגיאה', new: 'לא מחובר' };
@@ -640,7 +654,7 @@ async function waManage() {
   ${l && l.status === 'linked' ? `<p style="margin-top:0">${ic('wa')} מחובר: <b dir="ltr">${esc(telNice('+' + l.phone))}</b><br><span class="meta">סנכרון אחרון: ${when(l.last_sync_at)} · ${l.contacts_n || 0} אנשי קשר</span></p>
    <button class="btn" style="margin-top:12px" data-a="waUnlink">ניתוק הוואטסאפ מהמערכת</button>`
       : `<p style="margin-top:0">הוואטסאפ שלך לא מחובר.</p><button class="btn pri" data-a="waOpen">${ic('wa')}חיבור</button>`}
-  ${isAdmin() ? `<section class="sec" style="margin-top:20px"><h3>סוכנים</h3><p class="note">${WA.st.bridge_ok ? '🟢 השירות במחשב המשרד פעיל' : '🔴 השירות במחשב המשרד לא מחובר'}</p>
+  ${isAdmin() ? `<section class="sec" style="margin-top:20px"><h3>סוכנים</h3><p class="note">${WA.st.bridge_ok ? '🟢 השירות במחשב המשרד פעיל' : '🔴 השירות במחשב המשרד לא מחובר'}${WA.ai ? `<br>🤖 קריאת שיחות היום: ${WA.ai.chats || 0} שיחות · ${WA.ai.neurons || 0} מתוך ${WA.ai.cap} יחידות (מתאפס כל לילה ב-02:00)` : ''}</p>
    ${others.length ? `<div class="rows">${others.map(x => `<div class="mrow"><div class="grow"><b>${esc(ag(x.agent_key)?.name || x.agent_key)}</b><div class="meta">${stHe[x.status] || x.status} · סנכרון אחרון ${when(x.last_sync_at)}</div></div>${x.status === 'linked' ? `<button class="btn sm" data-a="waAdminSync" data-agent="${esc(x.agent_key)}">סנכרון</button>` : ''}</div>`).join('')}</div>` : '<p class="note">עוד אף סוכן לא חיבר וואטסאפ.</p>'}</section>` : ''}
   </div>`);
 }

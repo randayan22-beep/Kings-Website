@@ -1,4 +1,6 @@
 /* Kings CRM – WhatsApp bridge (runs on the office Mac).
+   1.3: also keeps the last messages of each private chat (on this Mac only) and sends real-estate chats, a few at a
+   time within the daily free AI budget, to /api/wa-extract, which turns them into CRM fields for the agent to approve.
    Each agent links their WhatsApp once with a pairing code (Linked devices → Link with phone number).
    The bridge keeps only contact names, phone numbers and the date of the last chat – never message content –
    and sends them to Supabase when the agent (or management, if the agent allowed it) presses "sync".
@@ -9,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const TAG = 'KINGS_WA_VERSION=1.2.0'; // the self-update checks this exact text in a downloaded bundle
+const TAG = 'KINGS_WA_VERSION=1.3.0'; // the self-update checks this exact text in a downloaded bundle
 const VERSION = TAG.split('=')[1];
 const BASE = 'https://raw.githubusercontent.com/randayan22-beep/Kings-Website/main/tools/wa-bridge';
 const DIR = process.env.KINGS_WA_DIR || process.cwd();
@@ -47,7 +49,9 @@ function state(agent) {
   if (!s) {
     const d = dirOf(agent); fs.mkdirSync(d, { recursive: true });
     let saved = {}; try { saved = JSON.parse(fs.readFileSync(path.join(d, 'contacts.json'), 'utf8')); } catch (_) {}
+    let msgs = {}; try { msgs = JSON.parse(fs.readFileSync(path.join(d, 'msgs.json'), 'utf8')); } catch (_) {}
     s = { agent, dir: d, contacts: new Map(Object.entries(saved.contacts || {})), lid: new Map(Object.entries(saved.lid || {})), pendingLid: new Map(),
+      msgs: new Map(Object.entries(msgs)), aiUpto: new Map(Object.entries(saved.ai || {})), msgT: null, lastPush: 0,
       sock: null, ready: false, me: null, pairPhone: null, pairJob: null, pairAt: 0, codeAsked: false, autoUntil: 0, dirty: false, saveT: null, retry: 0, stopping: false };
     S.set(agent, s);
   }
@@ -56,8 +60,31 @@ function state(agent) {
 function save(s) {
   clearTimeout(s.saveT);
   s.saveT = setTimeout(() => {
-    try { fs.writeFileSync(path.join(s.dir, 'contacts.json'), JSON.stringify({ contacts: Object.fromEntries(s.contacts), lid: Object.fromEntries(s.lid) })); } catch (e) { log('save', s.agent, e.message); }
+    try { fs.writeFileSync(path.join(s.dir, 'contacts.json'), JSON.stringify({ contacts: Object.fromEntries(s.contacts), lid: Object.fromEntries(s.lid), ai: Object.fromEntries(s.aiUpto) })); } catch (e) { log('save', s.agent, e.message); }
   }, 3000);
+}
+/* ---------- recent messages per private chat (kept on this Mac only, for the AI reading) ---------- */
+const KEEP = 40;
+function msgText(m) {
+  const g = m.message || {}; const x = g.ephemeralMessage?.message || g.viewOnceMessage?.message || g.viewOnceMessageV2?.message || g.editedMessage?.message || g;
+  const t = x.conversation || x.extendedTextMessage?.text || x.imageMessage?.caption || x.videoMessage?.caption || x.documentMessage?.caption || x.documentWithCaptionMessage?.message?.documentMessage?.caption || '';
+  if (t) return String(t).slice(0, 700);
+  if (x.audioMessage) return '[הודעה קולית]';
+  if (x.imageMessage) return '[תמונה]';
+  if (x.locationMessage) return '[מיקום]';
+  return '';
+}
+function addMsg(s, phone, m) {
+  const x = msgText(m); if (!x || !phone || phone === s.me) return;
+  const t = sec(m.messageTimestamp); if (!t) return;
+  const id = m.key?.id || String(t);
+  const arr = s.msgs.get(phone) || [];
+  if (arr.some(a => a.id === id)) return;
+  arr.push({ id, t, me: m.key?.fromMe ? 1 : 0, x });
+  arr.sort((a, b) => a.t - b.t); if (arr.length > KEEP) arr.splice(0, arr.length - KEEP);
+  s.msgs.set(phone, arr);
+  clearTimeout(s.msgT);
+  s.msgT = setTimeout(() => { try { fs.writeFileSync(path.join(s.dir, 'msgs.json'), JSON.stringify(Object.fromEntries(s.msgs))); } catch (e) { log('msgs save', e.message); } }, 10000);
 }
 function put(s, phone, { name, push, last } = {}) {
   if (!phone || phone.length < 9 || phone === s.me) return;
@@ -188,7 +215,7 @@ async function start(agent) {
       }
     }
     if (u.connection === 'open') {
-      s.ready = true; s.retry = 0; s.me = pn(sock.user?.id) || s.me;
+      s.ready = true; s.retry = 0; s.me = pn(sock.user?.id) || s.me; s.openAt = Date.now();
       log('linked/open', agent);
       if (s.pairJob || s.pairPhone) { s.autoUntil = Date.now() + AUTO_PUSH_FOR; await jobDone(s.pairJob, 'done', { linked: true }); }
       s.pairJob = null; s.pairPhone = null;
@@ -227,11 +254,17 @@ async function start(agent) {
   });
 
   sock.ev.on('lid-mapping.update', m => mapLid(s, m?.lid, m?.pn));
-  sock.ev.on('messaging-history.set', async ({ chats, contacts, lidPnMappings }) => {
+  sock.ev.on('messaging-history.set', async ({ chats, contacts, messages, lidPnMappings }) => {
     for (const m of lidPnMappings || []) mapLid(s, m.lid, m.pn);
     for (const c of contacts || []) await addContact(s, c);
     for (const ch of chats || []) await addChat(s, ch);
-    // messages are ignored on purpose: no message content is read or kept
+    let n = 0;
+    for (const m of messages || []) {
+      const jid = m.key?.remoteJid; if (skipJid(jid)) continue;
+      const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
+      if (p) { addMsg(s, p, m); n++; }
+    }
+    if (n) log('history', agent, n, 'messages');
   });
   sock.ev.on('contacts.upsert', async cs => { for (const c of cs) await addContact(s, c); });
   sock.ev.on('contacts.update', async cs => { for (const c of cs) if (c.id) await addContact(s, c); });
@@ -241,7 +274,7 @@ async function start(agent) {
     for (const m of messages || []) {
       const jid = m.key?.remoteJid; if (skipJid(jid)) continue;
       const p = await phoneOf(s, jid, m.key?.remoteJidAlt || m.key?.senderPn);
-      if (p) put(s, p, { last: sec(m.messageTimestamp), push: m.key?.fromMe ? undefined : m.pushName });
+      if (p) { put(s, p, { last: sec(m.messageTimestamp), push: m.key?.fromMe ? undefined : m.pushName }); addMsg(s, p, m); }
     }
   });
   return s;
@@ -254,7 +287,7 @@ function stop(s, forget) {
 }
 async function wipe(s, status) {
   stop(s, true);
-  s.contacts.clear(); s.lid.clear(); s.pendingLid.clear();
+  s.contacts.clear(); s.lid.clear(); s.pendingLid.clear(); s.msgs?.clear(); s.aiUpto?.clear(); clearTimeout(s.msgT);
   try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch (_) {}
   S.delete(s.agent);
   if (status === 'unlinked') await rpc('wa_svc_clear', { p_token: TOKEN, p_agent: s.agent }).catch(e => log('clear', e.message));
@@ -267,7 +300,7 @@ async function push(s) {
   if (!rows.length) { await rpc('wa_svc_contacts', { p_token: TOKEN, p_agent: s.agent, p_rows: [], p_final: true }); return 0; }
   for (let i = 0; i < rows.length; i += 400)
     await rpc('wa_svc_contacts', { p_token: TOKEN, p_agent: s.agent, p_rows: rows.slice(i, i + 400), p_final: i + 400 >= rows.length });
-  s.dirty = false;
+  s.dirty = false; s.lastPush = Date.now();
   return rows.length;
 }
 async function waitReady(s, ms) { const t = Date.now(); while (!s.ready && Date.now() - t < ms) await sleep(500); return s.ready; }
@@ -309,6 +342,45 @@ async function runJob(j) {
   }
 }
 
+/* ---------- AI reading of real-estate chats ---------- */
+const API = 'https://crm.kings-jerusalem.com/api/wa-extract';
+const RE_RE = /דיר|חדר|חד׳|חד'|מ"ר|מ״ר|מטר|מיליון|מליון|₪|ש"ח|שקל|תקציב|משכנת|נכס|פנטהאוז|קוטג|גינה|מרפסת|השכר|שכיר|למכיר|מכירה|לקנות|קנייה|מוכר|קונה|משכיר|שוכר|מתווך|תיווך|שכונ|רחביה|טלביה|קטמון|בקעה|ארנונה|תלפיות|נחלאות|גילה|רמות|הכרם|מושבה|רפאים|קריית|שערי חסד|apartment|rent|buy|sell|flat|rooms|sqm|million/i;
+let aiPauseUntil = 0;
+const dmyS = t => { const d = new Date(t * 1000); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getFullYear()).slice(2)}`; };
+function relevant(s, phone, arr) {
+  if (arr.length < 2) return false;
+  const c = s.contacts.get(phone) || {};
+  if (RE_RE.test(`${c.name || ''} ${c.push || ''}`)) return true;
+  return arr.filter(a => RE_RE.test(a.x)).length >= 2;
+}
+async function analyse(s) {
+  const done = new Set(await rpc('wa_svc_done_phones', { p_token: TOKEN, p_agent: s.agent }).catch(() => []) || []);
+  const todo = [...s.msgs].filter(([p, arr]) => arr.length && arr[arr.length - 1].t > (+s.aiUpto.get(p) || 0) && !done.has(p) && !done.has(p.slice(-9)) && relevant(s, p, arr))
+    .sort((a, b) => b[1][b[1].length - 1].t - a[1][a[1].length - 1].t);
+  if (!todo.length) return 0;
+  if (s.dirty || !s.lastPush) await push(s); // the contact rows must exist before the AI result is saved on them
+  let n = 0;
+  for (const [phone, arr] of todo.slice(0, 6)) {
+    const c = s.contacts.get(phone) || {};
+    const chat = `איש הקשר: ${c.name || c.push || phone}\n` + arr.map(a => `[${dmyS(a.t)}] ${a.me ? 'אני' : 'הוא'}: ${a.x}`).join('\n');
+    const upto = new Date(arr[arr.length - 1].t * 1000).toISOString();
+    try {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-wa-token': TOKEN }, body: JSON.stringify({ agent: s.agent, phone, chat, upto }) });
+      if (r.status === 429) { const d = new Date(); aiPauseUntil = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 5); log('ai: daily budget used – continuing tomorrow'); break; }
+      if (!r.ok) { log('ai error', r.status, (await r.text()).slice(0, 120)); if (r.status >= 500) s.aiUpto.set(phone, arr[arr.length - 1].t); break; }
+      s.aiUpto.set(phone, arr[arr.length - 1].t); save(s); n++;
+    } catch (e) { log('ai fetch', e.message); break; }
+  }
+  if (n) log('ai', s.agent, n, 'chats read ·', todo.length - n, 'waiting');
+  return n;
+}
+let aiBusy = false;
+async function aiTick() {
+  if (aiBusy || Date.now() < aiPauseUntil) return; aiBusy = true;
+  try { for (const s of S.values()) if (s.ready && Date.now() - (s.openAt || 0) > 90e3) await analyse(s); }
+  catch (e) { log('ai tick', e.message); } finally { aiBusy = false; }
+}
+
 /* ---------- self-update: download the new bundle, check it, swap it in and exit (launchd starts it again) ---------- */
 let updTried = '';
 async function selfUpdate(want) {
@@ -335,6 +407,7 @@ async function main() {
   for (const d of fs.readdirSync(DATA)) if (isPaired(path.join(DATA, d))) start(d).catch(e => log('start', d, e.message));
   probe().then(c => log('probe result', c ? c.name : 'NONE')).catch(e => log('probe failed', e.message));
   let lastAuto = 0;
+  setInterval(aiTick, 60e3);
   for (;;) {
     try {
       const r = await rpc('wa_svc_poll', { p_token: TOKEN, p_version: VERSION, p_log: logDirty ? LOG.join('\n') : null });
