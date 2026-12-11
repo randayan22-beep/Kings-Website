@@ -481,7 +481,7 @@ function importSheet() {
    <p><b>Google Contacts במחשב:</b> contacts.google.com ← ייצוא ← vCard או CSV.</p></details>
   ${picker ? `<button class="btn" style="width:100%;justify-content:center;margin-top:8px" data-a="impPick">${ic('phone')}בחירה ידנית מאנשי הקשר בטלפון</button><p class="note">נפתחת רשימת אנשי הקשר של הטלפון: אפשר לחפש בה (למשל "קונה") ולסמן כמה בבת אחת.</p>` : ''}
   <div class="wabox"><button class="btn" style="flex:1;justify-content:center" data-a="waOpen">${ic('wa')}סנכרון מהוואטסאפ שלי</button><button class="qh" data-a="waHelp" aria-label="איך זה עובד?">?</button></div>
-  <p class="note">מביא מהוואטסאפ שלך את השמות, המספרים ומתי דיברת עם כל אחד לאחרונה – בלי תוכן הודעות.</p></div>`);
+  </div>`);
 }
 function importOverview() {
   const n = IMP.list.length, all = IMP.all.length;
@@ -540,9 +540,9 @@ async function waLoad() { const { data, error } = await sb.rpc('wa_status'); if 
 function waMark(c, state) { if (c?.wa) sb.from('wa_contacts').update({ state }).eq('agent_key', me).eq('phone', c.wa).then(() => { }); }
 function waHelp() {
   sheet(`<div class="sh"><h2>סנכרון לקוחות מהוואטסאפ</h2>${waX}</div><div class="sb">
-  <p style="margin-top:0"><b>מה זה עושה:</b> מביא מהוואטסאפ שלך את השמות, המספרים ומתי דיברת עם כל אחד לאחרונה. <b>תוכן ההודעות לא נקרא ולא נשמר.</b> רק את/ה רואה את הרשימה, ורק מי שתאשר/י נכנס ללקוחות.</p>
+  <p style="margin-top:0">מביא את הלקוחות מהוואטסאפ שלך, ואת/ה רק מאשר/ת מי נכנס.</p>
   <h3 style="margin:14px 0 6px">חיבור ראשון – פעם אחת, כדקה</h3>
-  <ol class="wasteps"><li>לוחצים על <b>${ic('wa')} וואטסאפ</b> ומאשרים את המספר שלך.</li>
+  <ol class="wasteps"><li>לוחצים על <b>${ic('wa')} וואטסאפ</b> ובודקים שהמספר שלך נכון.</li>
    <li>מופיע <b>קוד של 8 תווים</b>.</li>
    <li>בטלפון: וואטסאפ ← <b>הגדרות</b> (באנדרואיד: <b>⋮</b> למעלה) ← <b>מכשירים מקושרים</b> ← <b>קישור מכשיר</b>.</li>
    <li>כשנפתחת המצלמה – למטה: <b>"קישור באמצעות מספר טלפון"</b>, ומקלידים את הקוד.</li>
@@ -570,17 +570,15 @@ function waLinkForm() {
   const ph = l?.phone ? '+' + l.phone : (ag(me)?.phone || '');
   sheet(`<div class="sh"><h2>חיבור הוואטסאפ שלך</h2>${waX}</div><div class="sb">
   ${l?.status === 'error' && l.error ? `<p class="late" style="margin-top:0">${esc(l.error)}</p>` : ''}
-  <p class="note" style="margin-top:0">פעם אחת, כדקה. אחרי זה לחיצה אחת מביאה את אנשי הקשר מהוואטסאפ לבדיקה.</p>
+  <p class="note" style="margin-top:0">פעם אחת, כדקה. אחרי זה לחיצה אחת מביאה את הלקוחות מהוואטסאפ.</p>
   <form class="form" id="waform">
    <label class="full">מספר הוואטסאפ שלך<input name="phone" type="tel" dir="ltr" required value="${esc(telNice(ph))}"></label>
-   <label class="full wachk"><input type="checkbox" name="ok" required><span>אני מאשר/ת לחבר את הוואטסאפ שלי למערכת המשרד. נאספים רק שמות, מספרים ומתי דיברתי עם כל אחד לאחרונה – בלי תוכן הודעות. רק אני רואה את הרשימה, ורק מי שאאשר ייכנס ללקוחות.</span></label>
-   <label class="full wachk"><input type="checkbox" name="adm" ${l?.allow_admin ? 'checked' : ''}><span>ההנהלה יכולה ללחוץ "סנכרון" בשבילי (אנשי הקשר עדיין מגיעים אליי לאישור)</span></label>
    <div class="full"><button class="btn pri" type="submit" style="width:100%;justify-content:center">קבלת קוד חיבור</button></div>
   </form><p class="note"><button class="lnk" data-a="waHelp">איך זה עובד?</button></p></div>`);
 }
 async function waPair(f) {
   const d = Object.fromEntries(new FormData(f));
-  const { error } = await sb.rpc('wa_request', { p_kind: 'pair', p_phone: d.phone, p_allow_admin: !!d.adm });
+  const { error } = await sb.rpc('wa_request', { p_kind: 'pair', p_phone: d.phone, p_allow_admin: true });
   if (error) throw error;
   await waLoad(); WA.phase = 'code'; WA.t0 = Date.now(); WA.slow = false; waCode();
 }
@@ -640,11 +638,10 @@ async function waManage() {
   const stHe = { linked: 'מחובר', pairing: 'בתהליך חיבור', unlinking: 'מתנתק', unlinked: 'לא מחובר', error: 'שגיאה', new: 'לא מחובר' };
   sheet(`<div class="sh"><h2>וואטסאפ – הגדרות</h2>${waX}</div><div class="sb">
   ${l && l.status === 'linked' ? `<p style="margin-top:0">${ic('wa')} מחובר: <b dir="ltr">${esc(telNice('+' + l.phone))}</b><br><span class="meta">סנכרון אחרון: ${when(l.last_sync_at)} · ${l.contacts_n || 0} אנשי קשר</span></p>
-   <label class="wachk"><input type="checkbox" data-a="waAllow" ${l.allow_admin ? 'checked' : ''}><span>ההנהלה יכולה ללחוץ "סנכרון" בשבילי</span></label>
    <button class="btn" style="margin-top:12px" data-a="waUnlink">ניתוק הוואטסאפ מהמערכת</button>`
       : `<p style="margin-top:0">הוואטסאפ שלך לא מחובר.</p><button class="btn pri" data-a="waOpen">${ic('wa')}חיבור</button>`}
   ${isAdmin() ? `<section class="sec" style="margin-top:20px"><h3>סוכנים</h3><p class="note">${WA.st.bridge_ok ? '🟢 השירות במחשב המשרד פעיל' : '🔴 השירות במחשב המשרד לא מחובר'}</p>
-   ${others.length ? `<div class="rows">${others.map(x => `<div class="mrow"><div class="grow"><b>${esc(ag(x.agent_key)?.name || x.agent_key)}</b><div class="meta">${stHe[x.status] || x.status} · סנכרון אחרון ${when(x.last_sync_at)}${x.status === 'linked' && !x.allow_admin ? ' · לא אישר/ה סנכרון ע״י ההנהלה' : ''}</div></div>${x.status === 'linked' && x.allow_admin ? `<button class="btn sm" data-a="waAdminSync" data-agent="${esc(x.agent_key)}">סנכרון</button>` : ''}</div>`).join('')}</div>` : '<p class="note">עוד אף סוכן לא חיבר וואטסאפ.</p>'}</section>` : ''}
+   ${others.length ? `<div class="rows">${others.map(x => `<div class="mrow"><div class="grow"><b>${esc(ag(x.agent_key)?.name || x.agent_key)}</b><div class="meta">${stHe[x.status] || x.status} · סנכרון אחרון ${when(x.last_sync_at)}</div></div>${x.status === 'linked' ? `<button class="btn sm" data-a="waAdminSync" data-agent="${esc(x.agent_key)}">סנכרון</button>` : ''}</div>`).join('')}</div>` : '<p class="note">עוד אף סוכן לא חיבר וואטסאפ.</p>'}</section>` : ''}
   </div>`);
 }
 /* ---------- voice notes: record → /api/voice (Workers AI: Whisper + field extraction) → fill the open form ---------- */
