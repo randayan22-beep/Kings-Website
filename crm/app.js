@@ -562,7 +562,7 @@ async function waOpen() {
    <p class="note">${isAdmin() ? 'לבדוק שהמחשב הישן דלוק, מחובר לחשמל ולאינטרנט, והמכסה שלו פתוח. אחרי שהוא חוזר זה מתחבר לבד תוך דקה.' : 'נסו שוב מאוחר יותר, או עדכנו את רן.'}</p></div>`);
   const l = waMine();
   if (l?.status === 'linked') return waSync(false);
-  if (l?.status === 'pairing') { WA.phase = 'code'; return waCode(); }
+  if (l?.status === 'pairing' && (l.pairing_code || Date.now() - Date.parse(l.updated_at) < 90e3)) { WA.phase = 'code'; return waCode(); }
   waLinkForm();
 }
 function waLinkForm() {
@@ -582,7 +582,7 @@ async function waPair(f) {
   const d = Object.fromEntries(new FormData(f));
   const { error } = await sb.rpc('wa_request', { p_kind: 'pair', p_phone: d.phone, p_allow_admin: !!d.adm });
   if (error) throw error;
-  await waLoad(); WA.phase = 'code'; WA.t0 = Date.now(); waCode();
+  await waLoad(); WA.phase = 'code'; WA.t0 = Date.now(); WA.slow = false; waCode();
 }
 function waCode() {
   const code = waMine()?.pairing_code;
@@ -613,6 +613,7 @@ async function waTick() {
     if (l?.status === 'linked') { waStop(); toast('הוואטסאפ חובר ✓'); return waSync(true); }
     if (l?.status === 'error' || l?.status === 'unlinked') { waStop(); return waLinkForm(); }
     if ((l?.pairing_code || '') !== WA.shown && $('#ov').classList.contains('on')) waCode();
+    else if (!l?.pairing_code && Date.now() - WA.t0 > 75e3 && !WA.slow && $('#ov').classList.contains('on')) { WA.slow = true; $('.wawait') && ($('.wawait').innerHTML = 'לוקח יותר מהרגיל… אפשר לחכות עוד רגע, או ללחוץ למטה "להתחיל מחדש".'); }
   } else if (WA.phase === 'sync') {
     const j = (WA.st.jobs || []).find(x => x.id === WA.job);
     if (j?.status === 'done') { waStop(); render(); if ($('#ov').classList.contains('on')) return waReview(); toast('אנשי הקשר מהוואטסאפ מוכנים לבדיקה'); return; }
